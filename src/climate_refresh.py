@@ -9,8 +9,9 @@ Step 1, sheets: put HDX's state-level dekadal values into the cleaned source she
     python src/climate_refresh.py sheets --kind ndvi --hdx <csv> --sheet <ndvi_dekadal xlsx> --replace-from 2026-05-21 --out <xlsx>
 
   Source: WFP on HDX, nga-rainfall-subnational (column rfh, 10-day rainfall, mm) and nga-ndvi-subnational (column vim),
-  rows with adm_level 1; PCODE is the sheet's Location Code. HDX answers scripted downloads with HTTP 202 and no body, so
-  the files are read in a browser. Rainfall: replace from the first month still held as CHIRPS preliminary (HDX column
+  rows with adm_level 1; PCODE is the sheet's Location Code. On 6 Nov 2026 HDX answered scripted downloads with HTTP 202 and
+  no body, so the files were read in a browser; on 9 Nov 2026 it served them to a script (HTTP 200, no key), see
+  src/rainfall_nadih_extend.py --download. Rainfall: replace from the first month still held as CHIRPS preliminary (HDX column
   version), use final dekads only. NDVI: keep history (its smoothing revises recent dekads a little), append new dekads,
   including the first dekads after the panel end that the weekly interpolation needs.
 

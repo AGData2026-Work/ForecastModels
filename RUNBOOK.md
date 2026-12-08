@@ -422,3 +422,18 @@ forecast is never built from one model alone. To re-score the backtest at any ti
 outputs/joint_forecast/backtest`; production checks: `python src/joint_production_checks.py --analyst
 outputs/joint_forecast/analyst_forecasts.csv --out outputs/joint_forecast/production_checks`.
 
+
+## Monthly rainfall refresh for the NADIH files (2026-11-09)
+
+Extends NADIH's rainfall by LGA (csv) and by state (xlsx) to the latest HDX release and rewrites the state and LGA
+code mapping. Both sources are public; no API key, token or login is needed. One command, monthly, after WFP updates
+`nga-rainfall-subnational` on HDX (it did so on 3 Nov 2026 for dekads to 21 Oct):
+
+    python src/rainfall_nadih_extend.py --download data/external/hdx_<YYYYMMDD> \
+        --lga-in <latest LGA rainfall csv> --state-in <latest state rainfall xlsx> --out-dir ~/Downloads
+
+Add `--add-missing` (fetches the 158 MB full-history file) only if an LGA or dekad is missing from the input; from
+the 9 Nov v2 file on, all 751 LGAs WFP publishes are present. Feed it the previous month's outputs as inputs: it keeps every row before the first preliminary dekad, replaces from
+there, and stops with an error if a split LGA's rule no longer reproduces the history. Check the log's
+`mismatches_before_replace_from` (expected 0). The GRU's own state rainfall still goes through
+`src/climate_refresh.py` (final dekads only).

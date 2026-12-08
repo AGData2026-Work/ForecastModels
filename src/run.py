@@ -61,6 +61,39 @@ def jsonable(o):
     return o
 
 
+def recursive_windows(panel, served, nowcast: dict, up_names: dict, H, L, kw: dict):
+    """--recursive-nowcast: windows for `served` with each origin month's prices replaced by our 1-month forecast of
+    that month (made from the month before). The panel row is restored after each origin; nothing else changes."""
+    Xs, Fs, metas, skips = [], [], [], []
+    for o, g in served.groupby("origin"):
+        o = pd.Timestamp(o)
+        i = panel.pos.get(o)
+        if i is None or i < 1:
+            continue
+        nc = nowcast.get(o, {})
+        keep_p, keep_u = panel.price[i].copy(), panel.upstream[i].copy()
+        panel.price[i] = np.array([nc.get(m, np.nan) for m in panel.markets])
+        panel.upstream[i] = np.array([nc.get(up_names.get(m), np.nan) if isinstance(up_names.get(m), str) else np.nan
+                                      for m in panel.markets])
+        try:
+            g2 = g.copy()
+            g2["origin_price"] = [nc.get(m, np.nan) for m in g2["market"]]
+            X, F, _, md, sk = build_grid_windows(panel, g2, H, L, **kw)
+        finally:
+            panel.price[i], panel.upstream[i] = keep_p, keep_u
+        if len(md):
+            md["last_real_price"] = [float(panel.price[i - 1, panel.midx[m]]) for m in md["market"]]
+            md["upstream_nowcast_missing"] = [bool(isinstance(up_names.get(m), str) and up_names.get(m) not in nc)
+                                              for m in md["market"]]
+            Xs.append(X), Fs.append(F), metas.append(md)
+        if len(sk):
+            skips.append(sk.assign(recursive=True))
+    if not Xs:
+        return None, pd.concat(skips) if skips else pd.DataFrame()
+    return (np.concatenate(Xs), np.concatenate(Fs), pd.concat(metas, ignore_index=True)), \
+        (pd.concat(skips) if skips else pd.DataFrame())
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--config", required=True)
@@ -100,6 +133,12 @@ def main() -> None:
                          "must have a real actual for an origin to be scored; others may "
                          "be absent (their target hasn't happened yet). Omit for today's "
                          "behaviour: every horizon required, unchanged.")
+    ap.add_argument("--recursive-nowcast", default=None,
+                    help="release-lag check (2026-11-09): a 1-month predictions_paired.csv. For every scored origin o, also "
+                         "forecast with month o's own price unpublished: each market's price at o (and its upstream "
+                         "market's) is replaced by the 1-month forecast made from o-1 in that file, the window rebuilt "
+                         "and the forecast converted from that price. Training is unchanged. Writes "
+                         "predictions_recursive.csv (seed-level) next to the usual outputs")
     a = ap.parse_args()
     run_start = time.monotonic()
 
@@ -150,6 +189,14 @@ def main() -> None:
     # treats every *_weeks setting below as a number of steps (months). Weekly is
     # the default and behaves exactly as before.
     freq = cfg["data"].get("frequency", "W")
+    nowcast, up_names = {}, {}
+    if a.recursive_nowcast:
+        _n = pd.read_csv(a.recursive_nowcast, parse_dates=["origin"]).query("h == 1")
+        _col = a.kind if a.kind in _n.columns else "GRU"
+        for _r in _n.itertuples():
+            nowcast.setdefault(pd.Timestamp(_r.origin) + pd.DateOffset(months=1), {})[_r.market] = float(getattr(_r, _col))
+        up_names = pd.read_parquet(cfg["data"].get("panel") if not a.panel else a.panel).groupby("market")["upstream_market"].first().to_dict()
+    rec_rows = []
     panel = load_panel(cfg["data"]["panel"],
                        rainfall_scheme=cfg["features"]["climate_scheme"],
                        fourier_k=cfg["features"]["fourier_k"],
@@ -309,6 +356,16 @@ def main() -> None:
             continue
         if not serving_only:
             Xte_s, Fte_s = sc.transform(Xte, Fte)
+        rec = None
+        if a.recursive_nowcast and not serving_only:
+            rec, rsk = recursive_windows(panel, served, nowcast, up_names, H, L, dict(
+                use_lag52=use_lag52, use_realised_drivers=use_realised, realised_upstream=realised_upstream,
+                driver_source=driver_source, require_horizons=a.require_horizons, use_macro=use_macro,
+                use_fx_summary=use_fx_summary))
+            if len(rsk):
+                skips.extend(rsk.assign(cut=cut).to_dict("records"))
+            if rec is not None:
+                rec = sc.transform(rec[0], rec[1]) + (rec[2],)
 
         if a.save_latest_cut_models:
             # Only the most recent cut's models are ever kept on disk: the
@@ -408,6 +465,20 @@ def main() -> None:
                         pred=float(p0 * np.exp(yhat[r, hi] + off[hi])),
                         panel_fe=float(mte[f"panel_fe_h{h}"].iloc[r]),
                         naive=float(mte[f"naive_h{h}"].iloc[r])))
+            if rec is not None:
+                Xr, Fr, mr = rec
+                yr = sc.y_inverse(predict(net, T(Xr), T(Fr), I(mr["market_id"].values)))
+                for r in range(len(mr)):
+                    p0 = float(mr["origin_price"].iloc[r])
+                    off = inflation_offsets(panel, panel.pos[pd.Timestamp(mr["origin"].iloc[r])], H)
+                    for hi, h in enumerate(H):
+                        actual_h = mr[f"actual_h{h}"].iloc[r]
+                        if pd.isna(actual_h):
+                            continue
+                        rec_rows.append(dict(seed=seed, origin=mr["origin"].iloc[r], market=mr["market"].iloc[r], h=h,
+                                             nowcast_origin_price=p0, last_real_price=float(mr["last_real_price"].iloc[r]),
+                                             upstream_nowcast_missing=bool(mr["upstream_nowcast_missing"].iloc[r]),
+                                             actual=float(actual_h), pred=float(p0 * np.exp(yr[r, hi] + off[hi]))))
         print(f"  cut {ci+1}/{len(cuts)} {pd.Timestamp(cut).date()} "
               f"train={len(Xtr)} val={len(Xva)} purge={slog['purge_weeks_applied']}w "
               f"serves={len(mte)} params={net.n_params()}")
@@ -429,6 +500,8 @@ def main() -> None:
 
     fc = pd.DataFrame(rows)
     fc.to_csv(out / "forecasts.csv", index=False)
+    if a.recursive_nowcast:
+        pd.DataFrame(rec_rows).to_csv(out / "predictions_recursive.csv", index=False)
     pd.DataFrame(tlog).to_csv(out / "training_log.csv", index=False)
     pd.DataFrame(splits).to_csv(out / "split_log.csv", index=False)
     pd.DataFrame(epoch_rows).to_csv(out / "epoch_log.csv", index=False)
