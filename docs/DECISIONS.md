@@ -4810,3 +4810,9 @@ recreation pack. Data, trained models and the analyst's model are pack v8's (D-8
    NADIH-side and are not passed outside NADIH until AFEX agrees.
 Reference forecast: from October 2026 (FEWS NET had not published November by 30 Nov), `recreation/expected/
 joint_predictions_2026-11-30_{internal,client}.csv`.
+
+**D-84: official FX rate for 2026 not adopted (E-015, 2026-12-08; waiting for Izzy's approval).** For Jan to Oct 2026 the
+analyst model read the official CBN rate in place of the street rate (`src/fx2026_official_rate_check.py`). Joint
+forecasts moved by a median 0.27% (max 0.77%). 2026 forecasts at the 0.5% standard, street vs official: 1 month
+direction 72.2 vs 73.6%, error 4.55 vs 4.57%; 3 months 88.9 vs 88.9%, 7.94 vs 8.21%; 6 months 100 vs 100%, 8.66 vs
+8.88%. All years: no material change (3 months 13.62 vs 13.63%). The street rate stays.
