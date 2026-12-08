@@ -101,15 +101,29 @@ def load_inputs(inputs: str | Path) -> dict:
                 weekly=weekly, sorghum=sorg.reindex(white.index), bands=bands, ZONE=ZONE, flags=flags)
 
 
-def run_model(D: dict, as_published: bool = True) -> dict:
-    """Run his v2_models.py (unchanged) on a D_OVERRIDE bundle; return its globals. as_published lags his headline
-    inflation one month (NBS publishes month o around the 15th-16th of o+1), exactly as src/analyst_forecast.py."""
+ROOT = Path(__file__).resolve().parents[1]
+FERT_CSV = ROOT / "data/external/20261118_NADIH_AfricaFertilizer_RetailPrices_Annual_2010-2025_v1.3.csv"
+BORDER_CSV = ROOT / "data/external/20261118_LandBorderClosures_v1.csv"
+
+
+def model_globals(si_mode="calendar", harvest_fall_h=(), fert_h=(), hold_h=(), border_h=()) -> dict:
+    """Options passed into v2_models.py (pack v7 and v8). Defaults: his model unchanged."""
+    return {"SI_MODE": si_mode, "HARVEST_FALL_H": tuple(harvest_fall_h), "FERT_H": tuple(fert_h), "HOLD_H": tuple(hold_h),
+            "BORDER_H": tuple(border_h), "FERT_CSV": str(FERT_CSV), "BORDER_CSV": str(BORDER_CSV)}
+
+
+def run_model(D: dict, as_published: bool = True, si_mode: str = "calendar", harvest_fall_h: tuple = (), fert_h: tuple = (),
+              hold_h: tuple = (), border_h: tuple = ()) -> dict:
+    """Run his v2_models.py on a D_OVERRIDE bundle; return its globals. as_published lags his headline
+    inflation one month (NBS publishes month o around the 15th-16th of o+1), exactly as src/analyst_forecast.py.
+    si_mode / harvest_fall_h (pack v7) and fert_h / hold_h / border_h (pack v8): options whose defaults leave his model
+    unchanged; see src/analyst_forecast.py MODELS."""
     D = {k: v for k, v in D.items() if not k.startswith("_")}
     if as_published:
         mac = D["macro"].copy(); mac["headline_mom"] = mac["headline_mom"].shift(1); D["macro"] = mac
     src = (VENDOR / "v2_models.py").read_text().split("pd.to_pickle(dict(panel=pn")[0]
     src = src.replace("sys.path.insert(0, '/home/claude'); os.chdir('/home/claude'); ", "")
-    g = {"D_OVERRIDE": D, "__name__": "analyst_inputs"}
+    g = {"D_OVERRIDE": D, "__name__": "analyst_inputs", **model_globals(si_mode, harvest_fall_h, fert_h, hold_h, border_h)}
     cwd = os.getcwd()
     try:
         exec(compile(src, str(VENDOR / "v2_models.py"), "exec"), g)

@@ -101,7 +101,7 @@ def forecasts() -> pd.DataFrame:
     for o in ("06", "07"):
         g = pd.read_csv(f"{RUNS}/gru_serving_origin_2026{o}_v3/predictions/2026-11-04.csv", parse_dates=["origin"]).query("h == 3")
         x = g.merge(an[an.h == 3][["market", "origin", "p0", "recommended"]], on=["market", "origin"], how="left")
-        x["joint"] = combine(x.forecast_price, x.origin_price, x.recommended, x.p0)
+        x["joint"] = combine(x.forecast_price, x.origin_price, x.recommended, x.p0, 3)
         x["lo80"], x["hi80"] = ranges("joint", 3, x.origin.iloc[0], x.joint)
         for _, r in x.iterrows():
             rows.append(dict(set=f"rerun {r.origin:%b} -> {r.origin + pd.DateOffset(months=3):%b} (3 months)", market=r.market,

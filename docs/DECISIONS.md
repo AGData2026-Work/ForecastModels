@@ -4710,3 +4710,103 @@ with no national planted-area data. Demand: USDA FAS expects feed-miller demand 
 Holding stock: traders cited by Nairametrics (1 Nov 2026) held back supply in October; late-November reports show new
 harvest easing some markets. Government plans to release fertiliser and stored grain (Nov 2026). The granular driver
 pages (v1 to v3) stay in-house.
+
+**D-81: pack v7, two model changes adopted (2026-11-17).** Adoption rule: better over all years and in 2019-24 on the
+pack's scorer (`joint_forecast.py evaluate`, shared forecasts Jan 2017 to Sep 2026 targets).
+1. Inflation Adjusted, 1 and 3 months: seasonal index measured against a centred 13-month moving average instead of the
+   calendar-year mean (`SI_MODE='ma13'` in `vendor/analyst_v4/v2_models.py`). The calendar-year mean leaves the trend
+   within a year in the index, which in shock years (2016, 2020, 2023-24) passes the year's rise or fall into the
+   "seasonal" pattern. Each vintage uses months to June of its year only (the centred average needs 6 months after);
+   months not yet covered fall back to his method. Not used at 6 months (worse there).
+2. Inflation Adjusted, 6 months: previous-harvest-fall signal `n_lspf` (national white log price at its low after last
+   year's harvest, Oct to Jan, minus last year's lean-season high, Jun to Sep), for forecasts made Feb to Jul; 0 otherwise.
+   Tested at 3 months: no gain.
+3. GRU, 3 and 6 months: geometric mean of three GRUs differing only in lookback (6, 9, 12 months;
+   `configs/..._parity_lb9.yaml`, `_lb12.yaml`, `src/gru_lookback_ensemble.py`). 1 month stays lookback 6 (every other
+   lookback is worse there). Lookbacks 3 and 12 alone, and 3+6+9+12, also tested; 6+9+12 was the best balance.
+Joint forecast formula unchanged. His model with neither change: `src/analyst_forecast.py --model v6`.
+
+| Joint forecast, error / direction right | 1 month | 3 months | 6 months |
+|---|---|---|---|
+| Pack v6 | 6.45% / 71.8% | 14.65% / 73.9% | 18.13% / 72.3% |
+| Seasonal index + harvest fall only | 6.44% / 71.8% | 14.43% / 74.9% | 17.85% / 73.5% |
+| GRU ensemble only | 6.45% / 71.8% | 14.52% / 75.3% | 17.85% / 72.2% |
+| **Pack v7 (both)** | **6.44% / 71.8%** | **14.27% / 76.1%** | **17.60% / 73.6%** |
+
+By period, pack v7: 2019-24 error 6.56 / 13.95 / 16.37%; Oct 2024 to Aug 2026 6.69 / 15.69 / 23.78%. The GRU ensemble
+is slightly worse than the single GRU since Oct 2024 (3 months 15.42 -> 15.69%, 6 months 23.48 -> 23.78%): watch it.
+80% range coverage, all years: 82.1 / 82.3 / 83.1% (v6 81.8 / 81.9 / 83.0); 6 months Oct 2024 on still 56.6%.
+D-45 unchanged (passes all years at every horizon; 1 month Oct 2024 on still not significant).
+Look-ahead truncation test of both analyst runs at 8 origins: max relative difference 4e-16.
+Cost: two extra GRU training runs per quarterly retrain (backtests at 3 and 6 months plus a serving model each);
+two extra `predict.py` calls a month.
+Live forecast from October 2026 against pack v6's (11 Nov): 1 month mean 370.9 vs 371.3; 3 months 393.7 vs 393.4
+(-1.5% to +2.5% by market); 6 months 459.1 vs 446.5 (+1.4% to +4.0%, mostly the harvest-fall signal).
+Tested and not adopted (analysis, 13-17 Nov): real-price reversion gap, median / trimmed / shock-excluded seasonal
+index, rolling and distribution features, market 36-month gap, rise-so-far signal, regression settings, stretching
+forecasts (always or volatility-gated), training on FEWS NET-observed outcomes only, south premium, farmgate signals,
+outlier cleaning, retail prices, short-window price-level gaps, national production (AFEX/USDA), naira change and
+import-parity gap as forecast corrections.
+
+**D-82: pack v8, three signals added to the analyst model (2026-11-18).** Same adoption rule as D-81. All three enter
+the national part of his feature model, in both of its runs (src/analyst_forecast.py MODELS["v8"]).
+1. Fertiliser cost at planting `n_fert`, forecasts made Jan-Jun, every horizon: ln(national retail price of a 50 kg bag,
+   year y-1 average of NPK 15-15-15 and urea; AfricaFertilizer via NADIH, annual) minus ln(national white maize, Apr-Jun
+   of y-1), minus its mean over earlier years (>= 3). Expensive fertiliser relative to maize at planting -> less applied ->
+   smaller harvest -> stronger lean season. 2010-25: correlation 0.87 with the next lean-season rise; effect holds with the
+   maize price held fixed (fertiliser t = 3.7). Urea alone and NPK alone each give most of the gain; Jan-Jun is the
+   window that lands in the lean season (Jan-Sep or Feb-Aug lose the gain).
+2. Farmer holding `n_hold`, forecasts made Oct-Jan, every horizon: last lean-season rise (national white ln price,
+   Jul-Sep high minus May) vs the same calendar month of earlier years. A big run-up -> farmers hold the new harvest ->
+   shallower post-harvest fall. Alone: -0.04 / -0.10 / -0.07 points (below the bar); adds to fertiliser.
+3. Land-border closure flag `n_border`, 6 months only: 1 while Nigeria's land borders (Aug 2019 - Dec 2020) or the Niger
+   border (Aug 2023 - Mar 2024) are closed (data/external/20261118_LandBorderClosures_v1.csv, maintained by hand).
+   Joint 6-month forecasts in those months were 18-20% too low. One flag for both episodes lets 2023-24 learn from
+   2019-20; separate flags gave nothing. No effect at 1 and 3 months.
+
+| Joint forecast, error / direction right | 1 month | 3 months | 6 months |
+|---|---|---|---|
+| Pack v7 | 6.44% / 71.8% | 14.27% / 76.1% | 17.60% / 73.6% |
+| + fertiliser | 6.43% / 72.1% | 13.83% / 77.7% | 17.31% / 74.0% |
+| + fertiliser + holding | 6.40% / 72.5% | 13.70% / 77.6% | 17.26% / 74.0% |
+| **Pack v8 (all three)** | **6.40% / 72.5%** | **13.70% / 77.6%** | **17.13% / 73.9%** |
+
+Pack v8 by period (error): 2019-24 6.44 / 13.26 / 15.92%; Oct 2024 to Aug 2026 6.67 / 15.10 / 23.05%. D-45 unchanged.
+80% range coverage all years 82.8 / 82.9 / 83.3%. Truncation test of both runs at 8 origins: max relative difference 4e-16.
+Live (from Oct 2026 prices) vs pack v7: -0.9% / -2.1% / -1.9% at every market (farmer holding is active in October).
+Limits: (a) fertiliser is annual; the year-y average is assumed usable from January y+1; monthly AfricaFertilizer prices
+requested (planting-season Apr-Jun prices would be known by July). (b) The 2026 price is not in the file: Jan-Jun 2027
+forecasts need it (analyst_forecast.py warns). (c) Only 8 seasons (2019-26) carry the fertiliser signal in the backtest.
+(d) The border flag has learned from two episodes and must be switched on by hand at an announcement; when it is, also
+review the 6-month upper range by hand.
+Tested and not adopted (17-18 Nov): month number, Ramadan / Eid / Christmas; season early/late, new-crop arrival, crop
+greenness, dry-season harvest; LGA rainfall (onset, cumulative, Jul-Aug) by market and for the belt; maize vs sorghum,
+harvest-price incentive; other crops (cowpea, millet, groundnut, rice, gari, soybean, sesame); Niger export ban, CBN FX
+restriction, export pull; ACLED conflict (belt, north-east, abductions); calendar-local training; phase momentum;
+same-month bias correction; squared terms; LSTM, LightGBM, SARIMA, Holt-Winters, Prophet alone and blended at 25-50%.
+
+**D-83: pack v8.1, final blend weights and delivery rules (owner decisions, 2026-11-30).** For the software team's
+recreation pack. Data, trained models and the analyst's model are pack v8's (D-82), unchanged.
+1. Analyst weight 0.75 / 0.50 / 0.25 at 1 / 3 / 6 months (the 18 Nov approved weights), replacing the 0.75 / 0.60 / 0.60
+   tried from 20 Nov after the weight grid. On the v8 backtest (all shared pairs, all years) MAPE 6.31 / 13.70 / 17.81%,
+   direction right 73.1 / 77.6 / 73.9%, MAE 27.5 / 31.9 / 33.0% below the do-nothing forecast; 80% range coverage
+   83.9 / 82.9 / 83.7%. Against 0.75 / 0.60 / 0.60: 3 months 13.70 vs 13.64% MAPE (p = 0.51) with direction 77.6 vs
+   77.0%; 6 months 17.81 vs 17.06% (p < 0.001 in the 20 Nov grid, the 0.6 weight better), and at 0.25 the joint
+   6-month MAPE is slightly above the analyst model alone (17.72%). The owner chose 0.25 at 6 months knowing this.
+2. Accuracy is quoted at a 0.5% cushion on official FEWS NET prices only: an actual move under 0.5% counts as direction
+   right; an error within 0.5% of the actual price counts as 0 and larger errors count in full ("only zero errors inside
+   the band", 27 Nov; the 20 Nov script also took the band off larger errors). All years: MAE 15.63 / 34.17 / 47.69
+   NGN/kg, MAPE 6.27 / 13.62 / 17.70%, direction 79.6 / 79.5 / 76.2% (n 1,453 / 1,380 / 1,291). Replaces the 20 Nov 0.1%
+   standard.
+3. A market without an analyst forecast is published as the GRU alone, flagged `gru_only`, with ranges from the GRU's
+   own past misses (the guide said this since D-78; the code had left the row blank, "joint not issued").
+4. Two files per run: the internal file (all model columns) and a delivered client file (market, state, forecast date,
+   price and target month, horizon, forecast and 80% / 90% ranges in NGN/kg, latest price and whether it is FEWS NET or
+   a stand-in, the two fallback flags, note). `src/joint_forecast.py live --client-out`.
+5. One official run a month, after FEWS NET publishes the month (judged by the data the API returns), dated the 15th of
+   the month after the latest price month; no provisional early-month runs (the question left open on 4 Nov). FEWS NET's
+   weekly quotes are released with the monthly values, so they give no earlier run.
+6. Giwa and Saminaka stay in the delivered output from stand-ins; the AFEX-derived files ship to the software team as
+   NADIH-side and are not passed outside NADIH until AFEX agrees.
+Reference forecast: from October 2026 (FEWS NET had not published November by 30 Nov), `recreation/expected/
+joint_predictions_2026-11-30_{internal,client}.csv`.

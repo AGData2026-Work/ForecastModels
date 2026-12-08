@@ -1,0 +1,39 @@
+PASS  1 unit tests  (64 passed in 9.63s)
+PASS  2 gap-filled panel from sources  (max relative difference 0.0e+00)
+PASS  3 monthly panel and grid  (max relative difference 0.0e+00)
+PASS  4 GRU live forecast  (max relative difference 4.6e-16)
+PASS  5 Inflation Adjusted forecasts  (max relative difference 7.5e-13)
+PASS  6 joint live forecast  (max relative difference 0.0e+00)
+PASS  7 backtest and production checks  (max relative difference 0.0e+00)
+PASS  8 truncation test  (max relative difference 4.4e-16)
+PASS  9 monthly input update from sources  (max relative difference 6.9e-13)
+PASS  10 weekly drivers from sources  (max relative difference 0.0e+00)
+
+PASS  1 unit tests: 64 passed in 9.63s
+PASS  2 gap-filled panel from sources: max relative difference 0.0e+00
+PASS  3a monthly panel: max relative difference 0.0e+00
+PASS  3b evaluation grid: max relative difference 0.0e+00
+PASS  4a GRU live forecast, lookback 6 (production): max relative difference 0.0e+00
+PASS  4b GRU live forecast, lookback 9: max relative difference 3.3e-08
+PASS  4c GRU live forecast, lookback 12: max relative difference 3.3e-08
+PASS  4d GRU lookback ensemble, live: max relative difference 2.8e-08
+PASS  4e ensemble backtest h1 predictions_paired.csv: max relative difference 5.2e-16
+PASS  4e ensemble backtest h1 forecasts.csv: max relative difference 5.2e-16
+PASS  4e ensemble backtest h3 predictions_paired.csv: max relative difference 4.7e-16
+PASS  4e ensemble backtest h3 forecasts.csv: max relative difference 4.7e-16
+PASS  4e ensemble backtest h6 predictions_paired.csv: max relative difference 4.6e-16
+PASS  4e ensemble backtest h6 forecasts.csv: max relative difference 4.6e-16
+PASS  5 Inflation Adjusted forecasts: max relative difference 7.5e-13
+PASS  6a joint live forecast and ranges (internal file): max relative difference 0.0e+00
+PASS  6b delivered client file: max relative difference 0.0e+00
+PASS  7a backtest summary: max relative difference 0.0e+00
+PASS  7b two-period test: max relative difference 0.0e+00
+PASS  7 1_d45_and_accuracy: max relative difference 0.0e+00
+PASS  7 2_direction_bias: max relative difference 0.0e+00
+PASS  7 3_ranges: max relative difference 0.0e+00
+PASS  8 truncation test of the analyst's code: max relative difference 4.4e-16
+PASS  9a monthly input update vs shipped inputs: max relative difference 0.0e+00
+PASS  9b inputs rewritten from sources, forecasts rerun: max relative difference 6.9e-13
+PASS  10 weekly drivers rebuilt: max relative difference 0.0e+00
+
+26 of 26 checks passed

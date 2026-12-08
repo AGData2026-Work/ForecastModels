@@ -35,7 +35,7 @@ def main() -> None:
         g = pd.read_csv(EVAL.format(h=h), parse_dates=["origin"]).query("h == @h")
         g["target"] = g.origin + pd.DateOffset(months=h)
         x = g.merge(an[an.h == h][["market", "origin", "p0", "recommended", "iw"]], on=["market", "origin"])
-        x["joint"] = combine(x.GRU, x.origin_price, x.recommended, x.p0)
+        x["joint"] = combine(x.GRU, x.origin_price, x.recommended, x.p0, h)
         iw_ours = x.origin_price * (x.iw / x.p0)                      # his window model's change, from our price
         on = x.iw.notna()
         x["gru_switch"] = np.where(on, np.sqrt(x.GRU * iw_ours), x.GRU)

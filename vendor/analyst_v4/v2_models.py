@@ -26,10 +26,30 @@ yr = pd.Series(MONTHS.year, index=MONTHS)
 cnt = P.notna().groupby(yr.values).transform('sum'); cnt.index = MONTHS
 ysum = real.groupby(yr.values).transform('sum'); ysum.index = MONTHS
 logratio = np.log(real / (ysum / 12)).where(cnt == 12)
+# pack v7 (2026-11-17), set by the caller (src/analyst_forecast.py); defaults reproduce his model unchanged:
+#   SI_MODE 'calendar' = his method (each month against its calendar-year mean); 'ma13' = each month against a centred
+#   13-month moving average, which keeps the within-year trend of shock years out of the seasonal pattern. Months the
+#   moving average cannot cover yet for a vintage fall back to his method.
+#   HARVEST_FALL_H = horizons that get the previous-harvest-fall signal n_lspf (see below).
+SI_MODE = globals().get('SI_MODE', 'calendar')
+HARVEST_FALL_H = tuple(globals().get('HARVEST_FALL_H', ()))
+# pack v8 (2026-11-18), set by the caller; defaults leave the model unchanged:
+#   FERT_H = horizons with the fertiliser-cost signal n_fert; HOLD_H = horizons with the farmer-holding signal n_hold;
+#   BORDER_H = horizons with the land-border-closure flag n_border; FERT_CSV / BORDER_CSV = their data files.
+FERT_H = tuple(globals().get('FERT_H', ())); HOLD_H = tuple(globals().get('HOLD_H', ())); BORDER_H = tuple(globals().get('BORDER_H', ()))
+_lr_cal = logratio
+if SI_MODE == 'ma13':
+    logratio = np.log(real) - np.log(real).rolling(13, center=True, min_periods=13).mean()
 SI = {}
 for v in VINT:
     lr = logratio[yr <= v]
-    raw = np.exp(lr.groupby(lr.index.month).mean())
+    if SI_MODE == 'ma13':
+        lr = lr[lr.index <= pd.Timestamp(f'{v}-06-01')]          # the centred average needs 6 months after: none beyond Dec of year v
+        raw = lr.groupby(lr.index.month).mean()
+        lc = _lr_cal[yr <= v]
+        raw = np.exp(raw.reindex(range(1, 13)).combine_first(lc.groupby(lc.index.month).mean()))
+    else:
+        raw = np.exp(lr.groupby(lr.index.month).mean())
     SI[v] = raw / raw.mean() * 100                                   # 12 x 22
 def vint(t): return min(max(t.year - 1, 2015), 2025)
 def si(v, m, s): return SI[v].at[m, s]
@@ -139,6 +159,52 @@ for h in HZ:
     pn[f'UP_{h}'] = up
     pn[f'FXA_{h}'] = pn[f'FXR_{h}'] * np.exp(up)
 
+# previous harvest fall (pack v7): for forecasts made Feb-Jul of year y, national white ln price at its low after last
+# year's harvest (Oct y-1 to Jan y, up to the origin) minus its lean-season high of last year (Jun-Sep y-1); 0 otherwise
+_act = pd.Series(MONTHS.month.isin([2, 3, 4, 5, 6, 7]).astype(float), index=MONTHS)
+_pf = pd.Series(np.nan, index=MONTHS)
+for t in MONTHS:
+    y = t.year
+    pk = NATW.loc[f'{y - 1}-06-01':f'{y - 1}-09-01']; tr = NATW.loc[f'{y - 1}-10-01':min(t, pd.Timestamp(f'{y}-01-01'))]
+    if pk.notna().sum() >= 3 and tr.notna().sum() >= 3: _pf[t] = tr.min() - pk.max()
+LS_PF = (_pf * _act).fillna(0.0)
+
+# ---------------- pack v8 signals (D-82) ----------------
+def _same_month_anom(X, months):      # X minus its mean in the same calendar month of earlier years (needs >= 3), active months only
+    out = pd.Series(np.nan, index=X.index)
+    for t in X.index:
+        if t.month not in months or pd.isna(X[t]): continue
+        prev = X[(X.index.month == t.month) & (X.index.year < t.year)].dropna()
+        if len(prev) >= 3: out[t] = X[t] - prev.mean()
+    return out.fillna(0.0)
+def _earlier_years_anom(r):           # annual series minus its mean over earlier years (needs >= 3)
+    return pd.Series({y: r[y] - r[r.index < y].mean() for y in r.index if (r.index < y).sum() >= 3})
+# fertiliser cost at planting: ln(national retail price of a 50 kg bag, year y average of NPK 15-15-15 and urea, AfricaFertilizer
+# via NADIH) minus ln(national white maize price, Apr-Jun of y), vs earlier years; used for forecasts made Jan-Jun of y+1
+N_FERT = pd.Series(0.0, index=MONTHS)
+if FERT_H:
+    _fx = pd.read_csv(globals()['FERT_CSV']); _fx['y'] = pd.to_datetime(_fx.period_start).dt.year
+    _fn = _fx[_fx.geo_level == 'national'].pivot_table(index='y', columns='input', values='value (NGN/bag_50kg)')[['npk_15_15_15', 'urea']]
+    _lf = np.log(_fn).mean(axis=1)
+    _mz = NATW.groupby(NATW.index.year).apply(lambda s_: s_[s_.index.month.isin([4, 5, 6])].mean())
+    _fa = _earlier_years_anom((_lf - _mz.reindex(_lf.index)).dropna())
+    N_FERT = pd.Series([_fa.get(t.year - 1, np.nan) if t.month in range(1, 7) else 0.0 for t in MONTHS], index=MONTHS).fillna(0.0)
+    FERT_LAST_YEAR = int(_fn.dropna().index.max())
+# farmer holding: size of the lean-season rise just past (national white ln price, Jul-Sep high minus May), vs the same
+# calendar month of earlier years; used for forecasts made Oct-Jan
+_lean = pd.Series(np.nan, index=MONTHS)
+for t in MONTHS:
+    sy = t.year if t.month >= 10 else t.year - 1
+    if t.month in (10, 11, 12, 1):
+        pk = NATW.loc[f'{sy}-07-01':f'{sy}-09-01']; may = NATW.get(pd.Timestamp(f'{sy}-05-01'), np.nan)
+        if pk.notna().any() and pd.notna(may): _lean[t] = pk.max() - may
+N_HOLD = _same_month_anom(_lean, [10, 11, 12, 1])
+# land-border closure flag: 1 in months when Nigeria's land borders (or the Niger border) are closed to goods; set by hand
+N_BORDER = pd.Series(0.0, index=MONTHS)
+if BORDER_H:
+    for _r in pd.read_csv(globals()['BORDER_CSV']).itertuples():
+        N_BORDER[(MONTHS >= pd.Timestamp(_r.first_month + '-01')) & (MONTHS <= pd.Timestamp(_r.last_month + '-01'))] = 1.0
+
 # ---------------- feature model ----------------
 def lk(tab, t, s):
     try: return tab.at[t, s]
@@ -146,7 +212,7 @@ def lk(tab, t, s):
 for c, tab in [('f_dev', DEV), ('f_idio_d1', IDIO_D1), ('f_spr', SPRS), ('f_rsorg', RS_DEV), ('f_lw', LW), ('f_l2', L2), ('f_slope', IN_SLOPE)]:
     pn[c] = [lk(tab, t, (ty, mk)) for t, ty, mk in zip(pn.origin, pn.type, pn.market)]
 pn['n_slope'] = pn.origin.map(NAT_SLOPE); pn['n_lw'] = pn.origin.map(NAT_LW); pn['n_l2'] = pn.origin.map(NAT_L2); pn['n_fx3'] = pn.origin.map(FX3)
-pn['n_upmove'] = pn.origin.map(UP_MOVE); pn['n_upwk3'] = pn.origin.map(UP_WK3); pn['n_gapfree'] = pn.origin.map(GAP_FREE)
+pn['n_fert'] = pn.origin.map(N_FERT); pn['n_hold'] = pn.origin.map(N_HOLD); pn['n_border'] = pn.origin.map(N_BORDER); pn['n_lspf'] = pn.origin.map(LS_PF); pn['n_upmove'] = pn.origin.map(UP_MOVE); pn['n_upwk3'] = pn.origin.map(UP_WK3); pn['n_gapfree'] = pn.origin.map(GAP_FREE)
 pn['f_idio_lw'] = pn.f_lw - pn.n_lw; pn['f_idio_l2'] = pn.f_l2 - pn.n_l2
 for h in HZ:
     pn[f'seas{h}'] = np.where(pn.p0.notna(), np.log(pn[f'si_t{h}'] / pn.si_o), np.nan)
@@ -154,7 +220,7 @@ for h in HZ:
     pn[f'f_seasrel{h}'] = pn[f'seas{h}'] - pn[f'n_seas{h}']
     pn[f'y{h}'] = np.log(pn[f'A{h}'] / pn.p0)
     pn[f'ynat{h}'] = pn.groupby('origin')[f'y{h}'].transform('mean')
-NAT_F = lambda h: [f'n_seas{h}', 'n_slope', 'n_lw', 'n_fx3', 'n_upmove', 'n_upwk3', 'n_gapfree']
+NAT_F = lambda h: [f'n_seas{h}', 'n_slope', 'n_lw', 'n_fx3', 'n_upmove', 'n_upwk3', 'n_gapfree'] + (['n_lspf'] if h in HARVEST_FALL_H else []) + (['n_border'] if h in BORDER_H else []) + (['n_fert'] if h in FERT_H else []) + (['n_hold'] if h in HOLD_H else [])
 IDIO_F = lambda h: ['f_dev', 'f_idio_d1', 'f_spr', f'f_seasrel{h}', 'f_idio_lw', 'f_idio_l2', 'f_rsorg']
 
 def fit(X, y):

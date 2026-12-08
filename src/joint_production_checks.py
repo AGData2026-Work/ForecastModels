@@ -29,10 +29,10 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent))
-from joint_forecast import combine, range_quantiles, revised_actuals  # noqa: E402
+from joint_forecast import ANALYST_WEIGHT, combine, range_quantiles, revised_actuals, set_weights  # noqa: E402
 from metrics import diebold_mariano, mae, mape  # noqa: E402
 
-RUN = "outputs/d75_monthly_parity_pit/h{h}"
+RUN = "outputs/d75_monthly_parity_pit_lbens/h{h}"   # pack v7: GRU lookback ensemble at 3 and 6 months; 1 month = production GRU
 PERIODS = [("All years", "2000-01-01"), ("Oct 2024 to Aug 2026", "2024-10-01")]
 LEVELS = (0.5, 0.8, 0.9)
 
@@ -43,9 +43,9 @@ def load(analyst: pd.DataFrame, h: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     a = analyst[analyst.h == h][["market", "origin", "p0", "recommended"]]
     x = paired.merge(a, on=["market", "origin"])
     x["target"] = x.origin + pd.DateOffset(months=h)
-    x["joint"] = combine(x.GRU, x.origin_price, x.recommended, x.p0)
+    x["joint"] = combine(x.GRU, x.origin_price, x.recommended, x.p0, h)
     s = seeds.merge(a, on=["market", "origin"])
-    s["joint"] = combine(s.pred, s.origin_price, s.recommended, s.p0)
+    s["joint"] = combine(s.pred, s.origin_price, s.recommended, s.p0, h)
     s["target"] = s.origin + pd.DateOffset(months=h)
     return x.sort_values(["market", "origin"]), s
 
@@ -116,7 +116,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--analyst", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--weights", type=float, nargs=3, default=None, help="analyst weight at 1, 3, 6 months (0.5 0.5 0.5 = pack v8)")
     a = ap.parse_args()
+    if a.weights:
+        set_weights(*a.weights)
+    print("analyst weight by horizon:", ANALYST_WEIGHT)
     an = pd.read_csv(a.analyst, parse_dates=["origin", "target"])
     out = Path(a.out); out.mkdir(parents=True, exist_ok=True)
     D, B, R, bands = [], [], [], []

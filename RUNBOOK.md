@@ -412,12 +412,14 @@ Run once FEWS NET has published last month's prices, for the forecast dated the 
       (about 20 seconds; re-learns his weights from past data only). `--workbook <xlsx>` still reads his workbook
       instead, for comparison with what he sends.
 3. **Combine.** `python src/joint_forecast.py live --analyst outputs/joint_forecast/analyst_forecasts.csv --gru
-   outputs/production_monthly_parity_serving/predictions/<today>.csv --out
-   outputs/joint_forecast/predictions/<today>.csv`. Check the `note` column: a market without an analyst forecast is
-   published as the GRU alone; a starting-price gap above 1% is flagged.
+   <GRU file: lookback ensemble at 3 and 6 months> --out outputs/joint_forecast/predictions/<today>_internal.csv
+   --client-out outputs/joint_forecast/predictions/<today>_client.csv`. Analyst weights 0.75 / 0.50 / 0.25 (D-83). The
+   client file is the one delivered (schema in RECREATE.md, pack v8.1). Check the `note` column: a market without an
+   analyst forecast is published as the GRU alone (`gru_only`, D-83); a starting-price gap above 1% is flagged. One
+   official run a month, after FEWS NET publishes, dated the 15th of the month after the latest price month (D-83).
 
-If step 2 cannot be run on time, publish the GRU forecast for that month, say so, and score it separately; the joint
-forecast is never built from one model alone. To re-score the backtest at any time:
+If step 2 cannot be run on time, publish the GRU forecast for that month (every row `gru_only`), say so, and score it
+separately; the joint forecast is never built from one model alone. To re-score the backtest at any time:
 `python src/joint_forecast.py evaluate --analyst outputs/joint_forecast/analyst_forecasts.csv --out
 outputs/joint_forecast/backtest`; production checks: `python src/joint_production_checks.py --analyst
 outputs/joint_forecast/analyst_forecasts.csv --out outputs/joint_forecast/production_checks`.

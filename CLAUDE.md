@@ -27,8 +27,8 @@ they are simply no longer what this workstream reports against or is judged by.
 ## Production models (owner decisions 2026-09-28, 2026-10-05 and 2026-10-29)
 
 One production forecast per workstream; everything else is decommissioned (`docs/DECOMMISSIONED_20260928.md`).
-- FEWSNET (main, D-78, 2026-10-29): the JOINT FORECAST. Our origin price x the geometric mean of two predicted
-  changes: (1) the D-77 GRU below, unchanged, and (2) the analyst's Inflation Adjusted model, his code unchanged in
+- FEWSNET (main, D-78, 2026-10-29): the JOINT FORECAST. Our origin price x the weighted geometric mean of two predicted
+  changes (analyst weight 0.75 / 0.50 / 0.25 at 1 / 3 / 6 months, D-83, 2026-11-30; client and internal files per run): (1) the D-77 GRU below, unchanged, and (2) the analyst's Inflation Adjusted model, his code unchanged in
   `vendor/analyst_v4/`, run as published (headline inflation lagged one month) by `src/analyst_forecast.py --inputs
   data/analyst_inputs` (feature model at 1 month, import switch at 3 and 6). Since D-79 (2026-10-30) his inputs are
   plain CSVs (`src/analyst_inputs.py`), updated monthly from the sources by `src/analyst_inputs_update.py`; no
