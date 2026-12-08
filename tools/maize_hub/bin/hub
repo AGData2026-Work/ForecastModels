@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run the hub without installing it: bin/hub <command>. Uses MAIZEHUB_PYTHON if set, else python3.
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+PYTHONPATH="$HERE${PYTHONPATH:+:$PYTHONPATH}" exec "${MAIZEHUB_PYTHON:-python3}" -m hub "$@"
