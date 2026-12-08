@@ -34,7 +34,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from data import (Scaler, attach_fx_summary, attach_inflation_drift, attach_macro, attach_parity, build_grid_windows,
+from data import (Scaler, attach_checks, attach_fx_summary, attach_inflation_drift, attach_macro, attach_nowcast, attach_parity, build_grid_windows,
                   inflation_offsets, sequence_channel_names,
                   build_training_windows, flat_feature_names, load_grid, load_panel,
                   make_exog_point_in_time)
@@ -59,6 +59,39 @@ def jsonable(o):
     if isinstance(o, (list, tuple)):
         return [jsonable(v) for v in o]
     return o
+
+
+def recursive_windows(panel, served, nowcast: dict, up_names: dict, H, L, kw: dict):
+    """--recursive-nowcast: windows for `served` with each origin month's prices replaced by our 1-month forecast of
+    that month (made from the month before). The panel row is restored after each origin; nothing else changes."""
+    Xs, Fs, metas, skips = [], [], [], []
+    for o, g in served.groupby("origin"):
+        o = pd.Timestamp(o)
+        i = panel.pos.get(o)
+        if i is None or i < 1:
+            continue
+        nc = nowcast.get(o, {})
+        keep_p, keep_u = panel.price[i].copy(), panel.upstream[i].copy()
+        panel.price[i] = np.array([nc.get(m, np.nan) for m in panel.markets])
+        panel.upstream[i] = np.array([nc.get(up_names.get(m), np.nan) if isinstance(up_names.get(m), str) else np.nan
+                                      for m in panel.markets])
+        try:
+            g2 = g.copy()
+            g2["origin_price"] = [nc.get(m, np.nan) for m in g2["market"]]
+            X, F, _, md, sk = build_grid_windows(panel, g2, H, L, **kw)
+        finally:
+            panel.price[i], panel.upstream[i] = keep_p, keep_u
+        if len(md):
+            md["last_real_price"] = [float(panel.price[i - 1, panel.midx[m]]) for m in md["market"]]
+            md["upstream_nowcast_missing"] = [bool(isinstance(up_names.get(m), str) and up_names.get(m) not in nc)
+                                              for m in md["market"]]
+            Xs.append(X), Fs.append(F), metas.append(md)
+        if len(sk):
+            skips.append(sk.assign(recursive=True))
+    if not Xs:
+        return None, pd.concat(skips) if skips else pd.DataFrame()
+    return (np.concatenate(Xs), np.concatenate(Fs), pd.concat(metas, ignore_index=True)), \
+        (pd.concat(skips) if skips else pd.DataFrame())
 
 
 def main() -> None:
@@ -90,11 +123,22 @@ def main() -> None:
                     help="override the retrain cut dates (YYYY-MM-DD). Default: every "
                          "retrain_every_weeks from the first grid origin, as before. Used to fit "
                          "once at a fixed date for an out-of-sample test")
+    ap.add_argument("--serving-cut", default=None,
+                    help="YYYY-MM-DD, with --save-latest-cut-models: also fit one cut at this date for live forecasting "
+                         "even though no scored origin falls on or after it yet (e.g. cut 2026-09-01 while Sep's "
+                         "1-month actual is unpublished). It uses only windows whose last target is before the cut, "
+                         "scores nothing and saves its checkpoints as the latest cut. Every other cut is unchanged.")
     ap.add_argument("--require-horizons", type=int, nargs="+", default=None,
                     help="only these horizons (a subset of --config's protocol.horizons) "
                          "must have a real actual for an origin to be scored; others may "
                          "be absent (their target hasn't happened yet). Omit for today's "
                          "behaviour: every horizon required, unchanged.")
+    ap.add_argument("--recursive-nowcast", default=None,
+                    help="release-lag check (2026-11-09): a 1-month predictions_paired.csv. For every scored origin o, also "
+                         "forecast with month o's own price unpublished: each market's price at o (and its upstream "
+                         "market's) is replaced by the 1-month forecast made from o-1 in that file, the window rebuilt "
+                         "and the forecast converted from that price. Training is unchanged. Writes "
+                         "predictions_recursive.csv (seed-level) next to the usual outputs")
     a = ap.parse_args()
     run_start = time.monotonic()
 
@@ -108,6 +152,21 @@ def main() -> None:
     dev = torch.device(a.device)
 
     H = cfg["protocol"]["horizons"]
+    # range experiment (2026-11-03): training.bin_edges_pct {h: [edges as fractions]} turns the GRU into a bin
+    # classifier (src/model.py train_one n_bins). Absent from every production config.
+    bin_edges = cfg["training"].get("bin_edges_pct")
+    n_bins = 0
+    if bin_edges:
+        bin_edges = {int(k): [float(e) for e in v] for k, v in bin_edges.items()}
+        n_bins = len(next(iter(bin_edges.values()))) + 1
+        assert all(len(v) + 1 == n_bins for v in bin_edges.values()) and set(bin_edges) == set(H)
+
+        def bin_labels(y):
+            lab = np.full(y.shape, -1, dtype=np.int64)
+            for hi, h in enumerate(H):
+                ok = np.isfinite(y[:, hi])
+                lab[ok, hi] = np.digitize(np.expm1(y[ok, hi]), bin_edges[h])
+            return lab
     max_h = max(H)
     L = cfg["model"]["lookback"]
     use_lag52 = bool(cfg["features"]["explicit_lag52"])
@@ -130,6 +189,14 @@ def main() -> None:
     # treats every *_weeks setting below as a number of steps (months). Weekly is
     # the default and behaves exactly as before.
     freq = cfg["data"].get("frequency", "W")
+    nowcast, up_names = {}, {}
+    if a.recursive_nowcast:
+        _n = pd.read_csv(a.recursive_nowcast, parse_dates=["origin"]).query("h == 1")
+        _col = a.kind if a.kind in _n.columns else "GRU"
+        for _r in _n.itertuples():
+            nowcast.setdefault(pd.Timestamp(_r.origin) + pd.DateOffset(months=1), {})[_r.market] = float(getattr(_r, _col))
+        up_names = pd.read_parquet(cfg["data"].get("panel") if not a.panel else a.panel).groupby("market")["upstream_market"].first().to_dict()
+    rec_rows = []
     panel = load_panel(cfg["data"]["panel"],
                        rainfall_scheme=cfg["features"]["climate_scheme"],
                        fourier_k=cfg["features"]["fourier_k"],
@@ -158,10 +225,16 @@ def main() -> None:
                           fx_daily_path=cfg["data"].get("fx_daily_path"),
                           origin_is_month_end=(freq == "MS"),
                           monthly_cutoff_day=cfg["data"].get("fx_monthly_cutoff_day"),
-                          monthly_cutoff_months=cfg["data"].get("fx_monthly_cutoff_months", 1))
+                          monthly_cutoff_months=cfg["data"].get("fx_monthly_cutoff_months", 1),
+                          fx_column=cfg["data"].get("fx_rate_column", "Official Exchange Rate"))
     if cfg["features"].get("parity_path"):
         # D-75: log(market price / import parity) at the origin, appended last to the flat features.
         attach_parity(panel, cfg["features"]["parity_path"])
+    if cfg["features"].get("nowcast_path"):
+        # idea 1 (2026-10-19): early-month source price change, appended after the parity gap.
+        attach_nowcast(panel, cfg["features"]["nowcast_path"])
+    # checks (2026-10-21): diesel off, duty-gated parity gap, extra per-market flat features; all off by default.
+    attach_checks(panel, cfg["features"])
     if cfg["training"].get("real_target", False):
         # D-73: train on price changes net of expected (food) inflation; forecasts add it back.
         attach_inflation_drift(panel, cfg["data"]["inflation_path"],
@@ -182,7 +255,17 @@ def main() -> None:
         cuts = [pd.Timestamp(c) for c in a.cuts]
         if min(cuts) > grid["origin"].min():
             raise SystemExit(f"--cuts must start on or before the first origin {grid['origin'].min().date()}")
+    serving_cut = pd.Timestamp(a.serving_cut) if a.serving_cut else None
+    if serving_cut is not None:
+        if not a.save_latest_cut_models:
+            raise SystemExit("--serving-cut needs --save-latest-cut-models")
+        if serving_cut <= max(cuts):
+            raise SystemExit(f"--serving-cut {serving_cut.date()} must be after the last scheduled cut {max(cuts).date()}")
+        if serving_cut <= grid["origin"].max():
+            raise SystemExit("--serving-cut must be after the last scored origin; use the normal cut schedule instead")
     grid = grid.assign(cut=assign_to_cuts(grid, cuts))
+    if serving_cut is not None:
+        cuts = list(cuts) + [serving_cut]
     if a.smoke:
         keep_cuts = sorted(grid["cut"].unique())[:3]
         grid = grid[grid["cut"].isin(keep_cuts)]
@@ -202,7 +285,8 @@ def main() -> None:
 
     for ci, cut in enumerate(cuts):
         served = grid[grid["cut"] == cut]
-        if not len(served):
+        serving_only = serving_cut is not None and pd.Timestamp(cut) == serving_cut
+        if not len(served) and not serving_only:
             continue
         cut_i = panel.pos.get(pd.Timestamp(cut))
         if cut_i is None:
@@ -228,13 +312,23 @@ def main() -> None:
 
         Xtr, Ftr, ytr = Xtr_all[tr_i], Ftr_all[tr_i], ytr_all[tr_i]
         Xva, Fva, yva = Xtr_all[va_i], Ftr_all[va_i], ytr_all[va_i]
+        p_drop = float(cfg["features"].get("extra_flat_dropout", 0.0))
+        if p_drop and panel.extra_flat is not None:
+            # check (2026-10-21): hide the extra block (signal and mask -> 0, i.e. "missing") on a random share of
+            # TRAINING rows only, so the model learns a fallback for months without the signal. Fixed per cut.
+            k = panel.extra_flat.shape[2]
+            hide = np.random.default_rng(ci).random(len(Ftr)) < p_drop
+            Ftr = Ftr.copy()
+            Ftr[hide, -k:] = 0.0
         idtr = mtr_all["market_id"].values[tr_i]
         idva = mtr_all["market_id"].values[va_i]
 
-        sc = Scaler().fit(Xtr, Ftr, ytr if cfg["training"]["scale_targets"] else None)
+        sc = Scaler().fit(Xtr, Ftr, ytr if cfg["training"]["scale_targets"] and not bin_edges else None)
         Xtr_s, Ftr_s = sc.transform(Xtr, Ftr)
         Xva_s, Fva_s = sc.transform(Xva, Fva)
         ytr_s, yva_s = sc.y_forward(ytr), sc.y_forward(yva)
+        if bin_edges:                                      # bin labels of each horizon's % change; -1 = missing
+            ytr_s, yva_s = bin_labels(ytr), bin_labels(yva)
 
         w = recency_weights(mtr_all["origin"].values[tr_i],
                             cfg["training"]["recency_half_life_weeks"])
@@ -247,17 +341,31 @@ def main() -> None:
                 w = w * np.where(up, len(up) / (2.0 * n_up), len(up) / (2.0 * n_dn))
             slog.update(direction_balance_up=n_up, direction_balance_down=n_dn)
 
-        Xte, Fte, yte, mte, sk = build_grid_windows(
-            panel, served, H, L, use_lag52=use_lag52, use_realised_drivers=use_realised,
-            realised_upstream=realised_upstream, driver_source=driver_source,
-            require_horizons=a.require_horizons, use_macro=use_macro,
-            use_fx_summary=use_fx_summary)
+        if serving_only:
+            mte, sk = pd.DataFrame(), pd.DataFrame()
+        else:
+            Xte, Fte, yte, mte, sk = build_grid_windows(
+                panel, served, H, L, use_lag52=use_lag52, use_realised_drivers=use_realised,
+                realised_upstream=realised_upstream, driver_source=driver_source,
+                require_horizons=a.require_horizons, use_macro=use_macro,
+                use_fx_summary=use_fx_summary)
         if len(sk):
             sk = sk.assign(cut=cut)
             skips.extend(sk.to_dict("records"))
-        if not len(mte):
+        if not len(mte) and not serving_only:
             continue
-        Xte_s, Fte_s = sc.transform(Xte, Fte)
+        if not serving_only:
+            Xte_s, Fte_s = sc.transform(Xte, Fte)
+        rec = None
+        if a.recursive_nowcast and not serving_only:
+            rec, rsk = recursive_windows(panel, served, nowcast, up_names, H, L, dict(
+                use_lag52=use_lag52, use_realised_drivers=use_realised, realised_upstream=realised_upstream,
+                driver_source=driver_source, require_horizons=a.require_horizons, use_macro=use_macro,
+                use_fx_summary=use_fx_summary))
+            if len(rsk):
+                skips.extend(rsk.assign(cut=cut).to_dict("records"))
+            if rec is not None:
+                rec = sc.transform(rec[0], rec[1]) + (rec[2],)
 
         if a.save_latest_cut_models:
             # Only the most recent cut's models are ever kept on disk: the
@@ -274,16 +382,17 @@ def main() -> None:
             torch.manual_seed(seed)
             np.random.seed(seed)
             net = RecurrentForecaster(
-                a.kind, Xtr.shape[-1], len(panel.markets), len(H),
+                a.kind, Xtr.shape[-1], len(panel.markets), len(H) * (n_bins or 1),
                 n_flat=Ftr.shape[1], hidden=hidden,
                 emb=cfg["model"]["market_embedding_dim"],
                 dropout=cfg["model"]["head_dropout"],
                 input_dropout=cfg["model"]["input_dropout"],
                 num_layers=cfg["model"].get("num_layers", 1),
             ).to(dev)
+            Y = I if bin_edges else T
             net, info = train_one(
-                net, T(Xtr_s), T(Ftr_s), I(idtr), T(ytr_s), T(w),
-                T(Xva_s), T(Fva_s), I(idva), T(yva_s),
+                net, T(Xtr_s), T(Ftr_s), I(idtr), Y(ytr_s), T(w),
+                T(Xva_s), T(Fva_s), I(idva), Y(yva_s),
                 epochs=4 if a.smoke else cfg["training"]["epochs"],
                 batch=cfg["training"]["batch_size"],
                 lr=cfg["training"]["lr"],
@@ -292,6 +401,7 @@ def main() -> None:
                 weight_decay=cfg["training"]["weight_decay"],
                 lr_schedule=cfg["training"]["lr_schedule"],
                 huber_delta=cfg["training"]["huber_delta"],
+                n_bins=n_bins,
             )
             if a.save_latest_cut_models:
                 save_checkpoint(net, sc, cut_dir / f"seed_{seed}.pt", meta={
@@ -303,9 +413,32 @@ def main() -> None:
                     "num_layers": cfg["model"].get("num_layers", 1),
                     "market_embedding_dim": cfg["model"]["market_embedding_dim"],
                 })
+            hist = info.pop("history", [])
+            if serving_only:                               # live-forecast cut: trained and saved, nothing to score
+                epoch_rows.extend(dict(cut=cut, seed=seed, **h) for h in hist)
+                info.update(cut=cut, seed=seed, n_params=net.n_params(), n_served=0,
+                            purge_applied=slog["purge_weeks_applied"], serving_cut=True)
+                tlog.append(info)
+                continue
+            if bin_edges:
+                logits = predict(net, T(Xte_s), T(Fte_s), I(mte["market_id"].values)).reshape(len(mte), len(H), n_bins)
+                prob = np.exp(logits - logits.max(axis=2, keepdims=True))
+                prob /= prob.sum(axis=2, keepdims=True)
+                epoch_rows.extend(dict(cut=cut, seed=seed, **h) for h in hist)
+                info.update(cut=cut, seed=seed, n_params=net.n_params(), n_served=len(mte),
+                            purge_applied=slog["purge_weeks_applied"])
+                tlog.append(info)
+                for r in range(len(mte)):
+                    for hi, h in enumerate(H):
+                        actual_h = mte[f"actual_h{h}"].iloc[r]
+                        if pd.isna(actual_h):
+                            continue
+                        rows.append(dict(seed=seed, origin=mte["origin"].iloc[r], market=mte["market"].iloc[r], h=h,
+                                         origin_price=float(mte["origin_price"].iloc[r]), actual=float(actual_h),
+                                         **{f"p{k}": float(prob[r, hi, k]) for k in range(n_bins)}))
+                continue
             yhat = sc.y_inverse(predict(net, T(Xte_s), T(Fte_s),
                                         I(mte["market_id"].values)))
-            hist = info.pop("history", [])
             epoch_rows.extend(dict(cut=cut, seed=seed, **h) for h in hist)
             info.update(cut=cut, seed=seed, n_params=net.n_params(),
                         n_served=len(mte), purge_applied=slog["purge_weeks_applied"])
@@ -332,6 +465,20 @@ def main() -> None:
                         pred=float(p0 * np.exp(yhat[r, hi] + off[hi])),
                         panel_fe=float(mte[f"panel_fe_h{h}"].iloc[r]),
                         naive=float(mte[f"naive_h{h}"].iloc[r])))
+            if rec is not None:
+                Xr, Fr, mr = rec
+                yr = sc.y_inverse(predict(net, T(Xr), T(Fr), I(mr["market_id"].values)))
+                for r in range(len(mr)):
+                    p0 = float(mr["origin_price"].iloc[r])
+                    off = inflation_offsets(panel, panel.pos[pd.Timestamp(mr["origin"].iloc[r])], H)
+                    for hi, h in enumerate(H):
+                        actual_h = mr[f"actual_h{h}"].iloc[r]
+                        if pd.isna(actual_h):
+                            continue
+                        rec_rows.append(dict(seed=seed, origin=mr["origin"].iloc[r], market=mr["market"].iloc[r], h=h,
+                                             nowcast_origin_price=p0, last_real_price=float(mr["last_real_price"].iloc[r]),
+                                             upstream_nowcast_missing=bool(mr["upstream_nowcast_missing"].iloc[r]),
+                                             actual=float(actual_h), pred=float(p0 * np.exp(yr[r, hi] + off[hi]))))
         print(f"  cut {ci+1}/{len(cuts)} {pd.Timestamp(cut).date()} "
               f"train={len(Xtr)} val={len(Xva)} purge={slog['purge_weeks_applied']}w "
               f"serves={len(mte)} params={net.n_params()}")
@@ -339,8 +486,22 @@ def main() -> None:
     if not rows:
         raise SystemExit("no forecasts produced; check the config paths")
 
+    if bin_edges:                                          # range experiment: bin probabilities only, no point scores
+        pd.DataFrame(rows).to_csv(out / "forecasts_bins.csv", index=False)
+        pd.DataFrame(tlog).to_csv(out / "training_log.csv", index=False)
+        pd.DataFrame(splits).to_csv(out / "split_log.csv", index=False)
+        pd.DataFrame(epoch_rows).to_csv(out / "epoch_log.csv", index=False)
+        (out / "run_metadata.json").write_text(json.dumps(jsonable(dict(
+            build=cfg["build"]["name"], kind=a.kind, convention=a.convention, smoke=a.smoke, horizons=H,
+            bin_edges_pct=bin_edges, seeds=seeds, hidden=hidden, n_retrain_cuts=len(cuts),
+            require_horizons=a.require_horizons, config=cfg)), indent=2))
+        print(f"wrote {out / 'forecasts_bins.csv'} ({len(rows)} rows)")
+        return
+
     fc = pd.DataFrame(rows)
     fc.to_csv(out / "forecasts.csv", index=False)
+    if a.recursive_nowcast:
+        pd.DataFrame(rec_rows).to_csv(out / "predictions_recursive.csv", index=False)
     pd.DataFrame(tlog).to_csv(out / "training_log.csv", index=False)
     pd.DataFrame(splits).to_csv(out / "split_log.csv", index=False)
     pd.DataFrame(epoch_rows).to_csv(out / "epoch_log.csv", index=False)
@@ -395,7 +556,10 @@ def main() -> None:
         n_flat_features=n_flat,
         flat_feature_names=flat_feature_names(H, use_lag52, use_realised, realised_upstream,
                                               driver_source, use_fx_summary,
-                                              panel.fx_summary_names) + (["parity_gap"] if panel.parity is not None else []),
+                                              panel.fx_summary_names) + (["parity_gap"] if panel.parity is not None and panel.parity_duty_free is None else [])
+                                              + (["parity_gap_duty_free", "duty_free"] if panel.parity_duty_free is not None else [])
+                                              + (["nowcast_early_month", "nowcast_mask"] if panel.nowcast is not None else [])
+                                              + (panel.extra_flat_names or []),
         train_markets=train_mkts, scored_markets=scored,
         n_retrain_cuts=len(cuts), retrain_every_weeks=cfg["training"]["retrain_every_weeks"],
         config=cfg, panel_log=panel.log, grid_log=glog,

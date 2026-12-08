@@ -368,3 +368,74 @@ that checkpoint, or, if an earlier cut's checkpoint was manually preserved befor
 would have been overwritten, pointing `--run-dir` at wherever it was copied and
 re-running `predict.py` against it directly. There is no separate rollback command;
 this is the whole mechanism.
+
+## Monthly joint forecast (D-78, production from 2026-10-29)
+
+Run once FEWS NET has published last month's prices, for the forecast dated the 15th. Three steps, in order.
+
+0. **Check FEWS NET with `src/fewsnet_monitor.py`** (one API request per month, with a cache-busting parameter; on 4 Nov 2026 a
+   request over Jun-Sep came back without Sep, which hid Sep 2026, published 4 Oct, and the same request returned all four
+   months on 5 Nov, so the cause is unknown and the page repeats the multi-month request as a cross-check and flags any
+   disagreement). Then re-check the last six months against the panel's FEWS NET export:
+   `python src/fewsnet_revision_check.py --first <6 months back> --last <latest month> --ours <export xlsx> --raw
+   data/external/<YYYYMMDD>_FEWSNET_API_Nigeria_AllRows_Monthly_<first>_<last>_v1.parquet --out outputs/fewsnet_revisions_<YYYYMMDD>`.
+   FEWS NET edits recent months in place without changing their status dates (Jul and Aug 2026, found 6 Nov 2026), so
+   only a value comparison shows a revision. Any change goes into the panel before the forecast runs. The page shows the monthly values
+   and the weekly quotes in the month. For a part-month or late-monthly view, `python src/fewsnet_weekly_feeder.py --out data/external/<YYYYMMDD>_FEWSNET_WeeklyFeed_Monthly_v1.csv`
+   prints, per market, weeks in / weeks expected and complete / partial for the latest month. Then add
+   `--fews-weekly-feed <that file> --through <YYYY-MM>` to the `src/build_gapfilled_panel.py` call in step 1:
+   for months after the last monthly release, the weekly mean fills a market ahead of every proxy (flag
+   filled_direct, source 'FEWS NET weekly'). The monthly value replaces it when it is published.
+
+1. **GRU.** Refresh every input before predicting (6 Nov 2026: rainfall and NDVI had been carried forward for 4-5
+   months and moved the 6-month forecast by 7-12%): weekly drivers with `src/climate_refresh.py` (HDX rainfall and NDVI,
+   FEWS NET diesel; see its docstring), CBN rate (`src/fetch_cbn_fx.py`), import parity (NADIH, with FRED's published
+   world maize price where NADIH's differs), then the panel (`src/build_gapfilled_panel.py`,
+   `src/build_monthly_gapfilled.py --published --last-month <YYYY-MM> --weekly-drivers <file>`), then
+   `python src/predict.py --run-dir outputs/production_monthly_parity_serving`. Writes
+   `outputs/production_monthly_parity_serving/predictions/<today>.csv`. Every 3 months (cuts 1 Dec, 1 Mar, 1 Jun,
+   1 Sep) retrain with `src/run.py ... --require-horizons 1 --save-latest-cut-models --serving-cut <cut>` and rerun the
+   three backtests; the full commands are in the recreation pack's RECREATE.md (v4) section 4.
+2. **Inflation Adjusted.** No Excel workbook is involved (since 2026-10-30, D-79). From Jul 2026 his white maize prices
+   come from the production panel, not the data team's consolidated file (owner decision, 6 Nov 2026). His inputs are the CSV files in
+   `data/analyst_inputs/` (`src/analyst_inputs.py` describes each). For the new month `<YYYY-MM>`:
+   a. pull the sources: `python src/fetch_fewsnet_weekly.py --out data/external/<YYYYMMDD>_FEWSNET_API_Nigeria_WeeklyMaizeWhite_v1.csv`,
+      the same with `--product yellow` (`..._WeeklyMaizeYellow_v1.csv`), the FEWS NET monthly pull (white is not taken
+      from it; yellow and sorghum are), the data team's consolidated price file, `src/fetch_cbn_fx.py` and the import
+      parity CSV (`src/build_import_parity.py`);
+   b. add one row to `data/analyst_inputs/manual_monthly.csv`: headline_mom, food_mom, cpi (NBS CPI report) and
+      fx_parallel (monthly mean of street BDC quotes); add any Kasuwa quotes to `kasuwa_weekly.csv`;
+   c. `python src/analyst_inputs_update.py --months <YYYY-MM> --consolidated <file> --weekly-white <file>
+      --weekly-yellow <file> --fewsnet-monthly <file> --cbn <file> --parity <file>` (add `--check` first to see the
+      rows without writing; also rewrite the previous month if FEWS NET revised it);
+   d. `python src/analyst_forecast.py --inputs data/analyst_inputs --out outputs/joint_forecast/analyst_forecasts.csv`
+      (about 20 seconds; re-learns his weights from past data only). `--workbook <xlsx>` still reads his workbook
+      instead, for comparison with what he sends.
+3. **Combine.** `python src/joint_forecast.py live --analyst outputs/joint_forecast/analyst_forecasts.csv --gru
+   <GRU file: lookback ensemble at 3 and 6 months> --out outputs/joint_forecast/predictions/<today>_internal.csv
+   --client-out outputs/joint_forecast/predictions/<today>_client.csv`. Analyst weights 0.75 / 0.50 / 0.25 (D-83). The
+   client file is the one delivered (schema in RECREATE.md, pack v8.1). Check the `note` column: a market without an
+   analyst forecast is published as the GRU alone (`gru_only`, D-83); a starting-price gap above 1% is flagged. One
+   official run a month, after FEWS NET publishes, dated the 15th of the month after the latest price month (D-83).
+
+If step 2 cannot be run on time, publish the GRU forecast for that month (every row `gru_only`), say so, and score it
+separately; the joint forecast is never built from one model alone. To re-score the backtest at any time:
+`python src/joint_forecast.py evaluate --analyst outputs/joint_forecast/analyst_forecasts.csv --out
+outputs/joint_forecast/backtest`; production checks: `python src/joint_production_checks.py --analyst
+outputs/joint_forecast/analyst_forecasts.csv --out outputs/joint_forecast/production_checks`.
+
+
+## Monthly rainfall refresh for the NADIH files (2026-11-09)
+
+Extends NADIH's rainfall by LGA (csv) and by state (xlsx) to the latest HDX release and rewrites the state and LGA
+code mapping. Both sources are public; no API key, token or login is needed. One command, monthly, after WFP updates
+`nga-rainfall-subnational` on HDX (it did so on 3 Nov 2026 for dekads to 21 Oct):
+
+    python src/rainfall_nadih_extend.py --download data/external/hdx_<YYYYMMDD> \
+        --lga-in <latest LGA rainfall csv> --state-in <latest state rainfall xlsx> --out-dir ~/Downloads
+
+Add `--add-missing` (fetches the 158 MB full-history file) only if an LGA or dekad is missing from the input; from
+the 9 Nov v2 file on, all 751 LGAs WFP publishes are present. Feed it the previous month's outputs as inputs: it keeps every row before the first preliminary dekad, replaces from
+there, and stops with an error if a split LGA's rule no longer reproduces the history. Check the log's
+`mismatches_before_replace_from` (expected 0). The GRU's own state rainfall still goes through
+`src/climate_refresh.py` (final dekads only).

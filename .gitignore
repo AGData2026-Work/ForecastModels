@@ -8,3 +8,5 @@ data/
 ~$*
 *.docx
 *.xlsx
+# pack v8.1 expected outputs: model outputs stay out of git like outputs/ (Giwa and Saminaka rows use AFEX data, internal to NADIH)
+recreation/expected/

@@ -3643,7 +3643,9 @@ sources and the duty after Dec 2024 unconfirmed; the feature was chosen after se
 `configs/build3_monthly_fxdaily_gapfilled_pit_parity.yaml`: the monthly as-published GRU on gap-filled panel
 v3 with the import-parity gap (D-75), without the soft blend. Basis: 2024-26, the owner's priority period,
 -17.1 / +17.1 / +42.6% vs naive at 1 / 3 / 6 months (total +28.2%), D-45 PASS at every horizon; all years
-+8.4 / +23.2 / +25.0%. Serving model: `outputs/production_monthly_parity_serving/` (cut 2026-06-01, 7 seeds),
++8.4 / +23.2 / +25.0%. [Corrected 2026-10-19 after the `load_grid` evaluation fix (entry "Evaluation bug fixed",
+below): 2024-26 -17.1 / +21.9 / +34.5% (total +24.8%), all years +8.4 / +23.6 / +23.7% (total +21.2%); D-45
+still passes.] Serving model: `outputs/production_monthly_parity_serving/` (cut 2026-06-01, 7 seeds),
 `python src/predict.py --run-dir outputs/production_monthly_parity_serving`; first forecast 2026-10-12
 (prices to Aug 2026, forecast date 15 Sep 2026, 11 markets).
 
@@ -3694,3 +3696,1117 @@ No upstream at all (`--no-upstream`: every upstream price blank, so the channel 
 / +32.6 (p .34 / .02 / <.0001), total 2024-26 +19.7; falls caught at 3 months 2024-26 62% -> 47%. About the
 same as the 1-month lag: the upstream information is worth about 9 points of the 2024-26 total, and only when
 it is the same month.
+
+**D-75 follow-up: a 2026 price file as a fill source for Potiskum, Mubi and Giwa (owner, 2026-10-15).**
+`Price Data From January Till Date.xlsx` (white maize, Dec 2025 to 28 Sep 2026, 8 markets, collector
+unconfirmed; its Giwa and Pambegua values track the Kaduna/Kano other source within a few NGN/kg, so it is
+probably the same collector over more states). `src/build_gapfilled_panel.py --extra-2026 <file>` adds it as
+a same-market source for Potiskum, Mubi and Giwa (same-market sources now always rank before stand-ins, which
+leaves v3 unchanged); `--through 2026-09` adds months FEWS NET has not released. Off by default: the default
+build still reproduces panel v3 exactly. Entry errors dropped: bag weights over 200 kg and per-kg values over
+twice bag price / weight (9 rows). Panel v4 (`20261015_FEWSNET_Maize_Monthly_GapFilled_Panel_v4.xlsx`) equals
+v3 through Aug 2026 (Potiskum and Mubi have no gaps there; Giwa keeps the other source) and adds Sep 2026:
+Potiskum 385.87 (405 x 0.9528, 9 overlap months), Mubi 290.50 and Giwa 340.00 (unadjusted, fewer than 6
+overlap months), plus AFEX for Dandume and Saminaka. Production still runs on v3; v4 needs the monthly panel
+extended to Sep 2026 before a model can use it. Lashe Money is a market in Biu town (owner): against FEWS
+NET Biu the ratio is 0.92 to 1.05 over Jan-Aug 2026 and monthly changes correlate 0.65 (against Maiduguri
+1.10 to 1.36 and 0.09), so it is a stand-in for Biu, not Maiduguri: Sep 2026 Biu 318.11 (315.71 x 1.0076,
+8 overlap months). Other markets: Hadejia (Jigawa) runs 8% above Kano but Kano is not source-filled; Biliri and Kumo (Gombe) have no
+FEWS NET overlap since Gombe stopped in Jan 2025; Pambegua duplicates sources already used and ends Jun 2026.
+
+**D-75 follow-up: new crop removed from AFEX fills (owner request, 2026-10-16).** The AFEX weekly panel's
+narrow new-crop rule (a "new" quote is dropped only in weeks where the same market also reports an untagged or
+old one) left new crop in some harvest months: Dandume Sep 2026 279 NGN/kg in the panel against 345 for the
+reporter's "White maize hybrid Old" quotes alone (the "White maize New" quotes ran 218 to 291). Comparing the
+panel with the reporters' WhatsApp messages (`WhatsApp Chat - AFEX Price Update (1).zip`, parsed by
+`src/afex_chat.py`): in months with no new-crop quote the two agree to a median 1.2%; in months with both, the
+panel sits up to 26% below old crop (Tundun Saibu Sep 2023, Danja and Saminaka Oct 2024, Dandume Sep 2026).
+`src/build_gapfilled_panel.py --afex-chat <_chat.txt>` replaces those AFEX cells (76) with the old and untagged
+quotes; off by default (the default build still reproduces v3). Panel v5
+(`20261016_FEWSNET_Maize_Monthly_GapFilled_Panel_v5.xlsx` = v4 plus this option) changes 19 cells against v4:
+Dandume Sep 2026 267.82 -> 330.71, Saminaka Oct 2024 465.4 -> 586.9, Dandume Oct 2025 327.5 -> 344.5, the rest
+under 1% (level ratios shift slightly). September-origin forecasts on v5 (`outputs/d77_checks/sep2026_v5_serving/`)
+move for Dandume and for the three markets whose upstream market is Dandume (Biu, Giwa, Saminaka); Mubi and
+Potiskum are unchanged within 1.3 NGN/kg. Parser limits: bag weights default to 100 kg when none is written;
+prices are the midpoint of the quoted range.
+
+**D-77 follow-up: panel v7 evaluated (2026-10-19).** Gap-filled panel v7 = v3 + corrected AFEX maize panel v2
+(narrow new-crop rule, harvest check, Sep 2026 extract re-tagged; `--afex-maize`) + the 2026 price file
+(`--extra-2026`) + FEWS NET same-market RETAIL as the first fill source and Damaturu <- 2026-file Potiskum
+(`--fews-retail`). Inside the model window it changes 71 cells against v6 (68 fills, mostly May 2012 to late 2013 for
+Kaura Namoda, Giwa, Dandume and Kano; 3 Ibadan interpolations replaced by retail) and adds 45 Ibadan pairs to the
+grid. Config `configs/_checks/build3_monthly_parity_v7.yaml`, outputs `outputs/d77_checks/v7/`. On the 4,811 pairs
+shared with production, margins vs naive at 1 / 3 / 6 months, production -> v7 (DM p of the difference): all years
++8.4 -> +6.6 (<.0001), +23.2 -> +22.9 (.35), +25.0 -> +23.5 (.0003); Oct 2024 to Aug 2026 -17.1 -> -18.8 (.15),
++17.1 -> +13.7 (.008), +42.6 -> +37.9 (<.0001); total 2024-26 +28.2 -> +24.2. v7 still passes D-45 at every horizon
+but is worse than production; production stays on v3. Separated with v6 (v3 + corrected AFEX maize v2 + 2026 file,
+`configs/_checks/build3_monthly_parity_v6.yaml`, `outputs/d77_checks/v6/`; 13 model-panel cells differ from production,
+same pairs): v6 matches production (all years +8.4 / +23.2 / +25.0, 2024-26 -17.1 / +17.1 / +42.7, total +28.3 against
++28.2), so the AFEX corrections are neutral and the whole v7 drop comes from the FEWS NET retail fills (v7 vs v6, 2024-26:
+3 months p .007, 6 months p <.0001; all years 1 month p <.0001). Retail fills not adopted.
+
+**D-77 follow-up: three attempts at the 2024-26 1-month loss (2026-10-19).** Diagnosis first: the 1-month loss in Oct
+2024 to Aug 2026 (-17.1% vs naive, 146 forecasts) sits almost entirely in December and January targets (Dec 2024, Jan
+2025, Dec 2025, Jan 2026): the model expected the usual post-harvest rebound (+2% to +10%) and prices kept falling
+(-1% to -12%). Without the Dec 2024 and Jan 2025 targets the margin is -2.2%. All runs on the production pairs,
+`outputs/d77_checks/idea{4,5,1}/`, configs `configs/_checks/build3_monthly_parity_{nolag52,nofourier,noseason,dirbal,nowcast}.yaml`.
+- Idea 4, mute the learned season (1 month only). No same-month-last-year anchors (`explicit_lag52: false`): 2024-26
+  -17.1 -> -9.2 (p .03), all years +8.4 -> +8.7 (p .75), but 2024-26 outside Dec/Jan +3.3 -> -3.0 (p .06). No Fourier
+  terms: no change. Both: -13.2. The failed rebound comes from the anchors; removing them trades normal months for the
+  two bad winters.
+- Idea 5, direction-balanced training (`training.direction_balance: true`, D-73): all years +8.4 -> +9.5 (p .006) and
+  +23.2 -> +24.9 (p<.0001) at 1 and 3 months, 6 months unchanged; 2024-26 unchanged within noise (-16.6 / +18.8 /
+  +43.0); falls caught at 1 month 50 -> 55% (all years). A general gain, not the fix.
+- Idea 1, early-month source signal (`src/build_nowcast.py`, `features.nowcast_path`, data/external/20261019_Nowcast_
+  EarlyMonth_v1.csv): log change of the market's own AFEX or 2026-file price from month o to the 1st-14th of o+1, public
+  before the forecast on the 15th. 157 market-months, 7 markets; correlates 0.62 with the next FEWS NET monthly change
+  (right sign 72%). As a model input it barely helps at 1 month (all years +9.1, 2024-26 -15.8, both n.s.) and hurts
+  elsewhere (2024-26 3 months +17.1 -> +12.6, p .016; all years 6 months +25.0 -> +22.2, p .0007): too few examples
+  for the network. Used directly instead, at 1 month only, where the signal exists (forecast = naive x exp(k x
+  signal), 119 of 1,674 forecasts, 29 of 146 in 2024-26): k=1 all years +8.4 -> +11.0 (p .010), 2024-26 -17.1 ->
+  -11.6 (p .13); k=0.5 2024-26 -10.2 (p .02), all years +9.7 (p .15). On the covered forecasts alone, 2024-26 goes
+  from -14.1% to +11.4% (k=1). k was not tuned out of sample; the rule depends on AFEX and the 2026 file staying current.
+
+**Retail monthly GRU, a separate series (2026-10-19).** FEWS NET white maize RETAIL, observed only, no fills or proxies
+(owner rule; `Downloads/20261019_FEWSNET_Maize_Monthly_Retail_Panel_v1.xlsx` -> `src/build_monthly_gapfilled.py --published
+--suffix _pit_retail`), production settings otherwise (`configs/_checks/build3_monthly_parity_retail.yaml`,
+`outputs/d77_checks/retail/`). All years: MAPE 9.2 / 17.5 / 23.3% at 1 / 3 / 6 months (wholesale 8.3 / 15.9 / 22.0),
+vs naive +8.7 / +18.4 / +20.8% (wholesale +8.4 / +23.2 / +25.0), falls caught 40 / 49 / 49% (wholesale 50 / 57 / 53).
+Oct 2024 to Aug 2026: no 1- or 3-month forecasts and 29 at 6 months, because FEWS NET retail has 5 months in 2025 and
+the model needs 6 unbroken months plus the price a year earlier. NBS state retail prices (`Downloads/done/20261013_NBS_
+Maize_Retail_Prices_NADIHPrices_v1.xlsx`) were considered as proxies and declined by the owner: they end Oct 2024, track
+FEWS NET market retail weakly (monthly change correlation 0.13-0.41) and 16% of them are NBS's own zone proxies.
+Without the year-earlier anchors (`..._retail_nolag52.yaml`, `outputs/d77_checks/retail_nolag52/`): all years +8.0 /
++15.6 / +10.8% vs naive (the anchors matter at 3 and 6 months); 2024-26 now has 36 / 18 / 29 forecasts, all with targets
+in May-Aug 2026 (1 and 3 months) or Dec 2024-Jan 2025 (6 months): retail +2.7 / +0.4 / +18.4% vs naive, against
+wholesale production on the same market-months -4.4 / -25.0 / +57.2%. Too few recent forecasts to judge.
+
+**Evaluation bug fixed: longer-horizon pairs dropped when the 1-month target month is missing (2026-10-19).**
+`src/data.py load_grid` took each origin's price from the FIRST horizon's naive column (`naive_h1`). With per-horizon
+runs (`--require-horizons 3` or `6`), an origin whose 1-month target month has no FEWS NET value had no 1-month row, so
+origin_price was NaN and `build_grid_windows` dropped its valid 3- and 6-month pairs as "bad_actual_or_origin_price".
+Affected: the monthly production grid 39 pairs at 3 months and 26 at 6 (36 and 20 of them with targets in Oct 2024 to
+Aug 2026), the retail v2 grid 33 and 21. 1-month results, training windows and live forecasts are unaffected (training
+reads the panel, not the grid; predict.py has no grid). Fix: origin price from whichever horizon has a row (naive is the
+origin price at every horizon); test `test_load_grid_origin_price_when_first_horizon_has_no_row`. Production re-scored
+into `outputs/d77_checks/gridfix/production/` (forecasts on previously scored pairs unchanged): 3 months all years
++23.2 -> +23.6 (n 1,589 -> 1,628), Oct 2024 to Aug 2026 +17.1 -> +21.9 (n 102 -> 138); 6 months all years +25.0 ->
++23.7 (n 1,548 -> 1,574), Oct 2024 to Aug 2026 +42.6 -> +34.5 (n 114 -> 134). D-45 still passes at both. The D-77
+headline figures, docs/MODEL_STATUS.md, CLAUDE.md and the decks quote the pre-fix numbers; not yet updated (owner to
+decide). Retail v2 re-scored into `outputs/d77_checks/gridfix/retail_v2/`: 3 months 2024-26 n 9 -> 23.
+Owner decision 2026-10-19: the docs carry the corrected numbers. Production's evaluation folder now holds the
+re-scored 3- and 6-month runs (`outputs/d75_monthly_parity_pit/h3`, `h6`); the pre-fix runs are in
+`outputs/_archive/20261019_pre_gridfix/`. Totals: 2024-26 +28.2 -> +24.8% (418 forecasts), all years +21.6 -> +21.2%.
+Shadow variant E re-scored the same way (`outputs/d77_checks/gridfix/shadowE/`): 2024-26 total +25.0% against
+production's +24.8% (p .73; before the fix +29.9 against +28.2, p .016), 1 month -13.2 against -17.1 (p .048), 3 and
+6 months level; all years +20.7 against +21.2. Its case for a switch now rests on 1 month only.
+
+**Checks from the analyst's v3 regression model (2026-10-21).** Four one-line changes to the production parity config
+(`configs/_checks/build3_monthly_parity_{wkexit,dutygate,producers,nodiesel}.yaml`; switches in `src/data.py
+attach_checks`, all off by default; features from `src/build_extra_signals.py`), scored against production on shared
+pairs with the analyst's keep rule (better in both 2019-24 and 2025-26 targets). Outputs `outputs/d77_checks/v3ideas/`,
+table `summary.csv`. Points = change in % better than naive, check minus production; 2019-24 / 2025-26.
+- wkexit, where the month ended against its own FEWS NET weekly average (national and market-relative). The public
+  API serves only monthly averages and `data/panel_weekly.parquet` ends 2024-09-18, so the signal is 0 (mask 0) from
+  Oct 2024. 1 month +17.3 / +4.3 (all years MAPE 8.30 -> 7.18%, p < .001; 2025-26 p .19, no signal there, so that gain
+  is a training side effect); 3 months +5.4 / +0.1; 6 months +3.0 / -2.7. Passes at 1 and 3 months. Needs weekly
+  quotes after Sep 2024 before it can run live. Uncertain: that every week of month o is public by the 15th of o+1
+  (assumed, since the monthly value is their average).
+- dutygate, parity gap only in 0%-duty months (Aug 2024 on in the parity CSV, which still shows 0% to Sep 2026): 1
+  month 0.0 / -11.2, 3 months -0.6 / -24.6, 6 months +9.0 / -37.7. Fails. The always-on gap carries information in
+  duty years too, and the gate has no end (the analyst's window also requires local price above import cost).
+- producers, a chain-linked index of Dandume, Saminaka, Giwa, Kaura Namoda and Gwandu Dodoru (1- and 3-month change,
+  market gap to it): 1 month +1.3 / +2.9 (all years p .002), 3 months +1.1 / -4.7, 6 months +1.9 / -8.0. Passes at 1
+  month only.
+- nodiesel: 1 month -1.7 / +0.9, 3 months +0.7 / -5.0, 6 months -2.3 / -5.9. Fails; diesel stays (the analyst
+  dropped it from a different model).
+Production unchanged.
+- wkexit_producers, both signals together (`extra_flat_path` now takes a list): 1 month +16.8 / +4.9 (all years MAPE
+  8.30 -> 7.24%), 3 months +3.1 / -3.7, 6 months +5.1 / -4.2. Passes at 1 month only and adds nothing over wkexit
+  alone (+17.3 / +4.3; 2025-26 difference within noise); at 3 months it is worse than wkexit alone in 2025-26.
+
+**Head-to-head with the analyst's v4 workbook (2026-10-21).** `Maize_Forecast_v4_White.xlsx` (Downloads) has no saved
+formula results; recalculated headless in LibreOffice, it reproduces the workbook's own stated errors (feature model 1
+month 6.7%, blend 3 / 6 months 15.9 / 20.3%). His recommended model (feature model at 1 month, import switch at 3 and 6)
+against production on shared (market, origin, horizon), scored on our FEWS NET observed actuals (his agree on 100% of
+pairs); MAPE, all years / 2025-26 targets: 1 month GRU 7.65 / 8.02, his 6.66 / 6.77 (naive 8.35 / 7.28); 3 months GRU
+15.26 / 19.07, his 15.59 / 16.08; 6 months GRU 19.88 / 29.16, his 19.14 / 27.95. Geometric mean of the two: 6.45 /
+6.55, 14.68 / 16.60, 18.17 / 26.29, better than production at every horizon (p < .001 at 1 month, .001 at 6 months all
+years; 3 months p .30 all years, < .001 in 2025-26). His 3- and 6-month edge in 2025-26 is the import switch (his
+feature model alone: 18.79 and 35.49). Outputs `outputs/d77_checks/v4_head_to_head/`. The FEWS NET API does serve weekly
+quotes: `marketpricefacts/?format=json&fields=simple&schedule=Weekly&dataseries=<id>` (Kano Dawanau white 15045 has
+weeks to 2026-08-26); `collection_schedule=Weekly` without a dataseries returns monthly rows only, which is what
+2026-10-21's weekly check assumed. Not verified: when each weekly quote is published.
+- Weekly signal rebuilt from the FEWS NET API (2026-10-21; `src/fetch_fewsnet_weekly.py`, every row source FEWS NET
+  "Nigeria, Price (weekly)", 8,889 quotes, identical to `data/panel_weekly.parquet` on its 8,278 overlapping weeks).
+  After Sep 2024 the signal exists for Dec 2024, Jan 2025 and Nov 2025 to Aug 2026 (9 live markets). Month-end weeks
+  entered the API a median 5 days after the week in 2026; 73% by the 15th of the next month in 2025-26. Two checks:
+  wkexit_v2 (all weeks): 1 month +17.4 / -2.1 (fails); split by origin, +8.6 points where the signal exists in
+  2025-26 (n 95) and -10.3 where it is missing (n 49): trained on almost-complete history, the model handles a missing
+  month badly. wkexit_v3pub (only weeks in the API by the 15th of o+1; pre-2024 timestamps include later edits, so it
+  drops many weeks that were public): 1 month +4.8 / +6.0 (p .003), passes; better where the signal exists (+6.6) and
+  where it does not (+5.7); 3 months -1.1 / +1.3, 6 months +1.0 / +1.5, neither significant. Outputs
+  `outputs/d77_checks/v3ideas/wkexit_v2`, `wkexit_v3pub`.
+- Three more checks (2026-10-21, 16:44). wkexit_v2_drop (wkexit_v2 with the extra block hidden on a random 30% of
+  training rows, `features.extra_flat_dropout`, `src/run.py`): 1 month +14.5 / +1.8 (all years MAPE 8.30 -> 7.32%),
+  3 months +3.3 / -3.6, 6 months +3.3 / +4.3; passes at 1 and 6 months. 2025-26 at 1 month: +9.1 where the signal
+  exists, -3.8 where it is missing (wkexit_v2: -10.3). importwin (the analyst's window, 0% duty and national price above
+  parity, ON Aug 2024 to Sep 2025 as in his workbook, added beside the always-on gap): 1 month -0.4 / -2.6, 3 months
+  +1.5 / -6.4, 6 months -0.9 / -9.0; fails. His gain comes from a 50/50 mix with a separate window-only model, not
+  tested yet. crossmkt (out of line with the usual 12-month gap to the national mean; own 1-month jump): 1 month
+  -1.6 / +3.5, 3 months 0.0 / +2.1, 6 months -1.4 / -0.2; fails.
+
+**Joint forecast with the analyst's Inflation Adjusted model set up as a candidate (2026-10-26).** His code
+(`refit_feature_model_v4.py`, `v2_models.py`, received 2026-10-26) is copied unchanged into `vendor/analyst_v4/`; run
+in isolation it reproduces his workbook's stored weights (max difference 4e-6) and forecasts (6e-8 relative) on every
+shared forecast, and his headline figures: white maize 6.7 / 15.6 / 19.8% at 1 / 3 / 6 months (feature model at 1,
+import switch at 3 and 6); his PDF's 6.6 / 15.2 / 18.8% score white and yellow together
+(`outputs/d77_checks/v4_refit_check/`). `src/analyst_forecast.py` runs it from a copy of his workbook
+(`data/external/analyst_v4/`) and exports his forecasts (identical to the isolated run to 6e-13);
+`src/joint_forecast.py` combines them with the GRU: our origin price x the geometric mean of the two predicted
+changes (the plain geometric mean wherever the origin prices agree, which is every live market for Aug 2026).
+Backtest on the shared production forecasts (`outputs/joint_forecast/backtest/`), MAPE GRU / analyst / joint, all
+years: 1 month 7.65 / 6.66 / 6.45, 3 months 15.26 / 15.59 / 14.68, 6 months 19.88 / 19.14 / 18.17; Oct 2024 to Aug
+2026: 8.16 / 6.78 / 6.64, 17.89 / 15.76 / 15.89, 27.18 / 26.98 / 24.90. Keep rule (points vs naive, joint minus
+GRU, 2019-24 / 2025-26): 1 month +13.4 / +22.8, 3 months -0.8 (p .43) / +12.7, 6 months +2.1 / +2.6; passes at 1 and 6
+months, misses at 3 by 0.8 points in 2019-24. Live joint forecasts from Aug 2026 for all 11 markets:
+`outputs/joint_forecast/predictions/2026-10-12.csv`. Not production. Monthly run: refresh his workbook's input tabs,
+`src/analyst_forecast.py`, then `src/joint_forecast.py live` on the GRU's predictions file.
+
+**GRU input attribution (2026-10-26).** `src/gru_attribution.py`: integrated gradients (32 steps, baseline = every
+scaled input at its training mean) on the 7 serving checkpoints, grouped into 8 input themes; pushes add up to each
+forecast within a median 0.06% (log). Typical push (median absolute), 1 / 3 / 6 months, over 1,641 forecasts Jan 2017 to
+Aug 2026 (`outputs/gru_attribution/typical_push.csv`): exchange rate 1.6 / 6.2 / 7.1%, gap to import cost 1.7 / 4.7 /
+7.8%, time of year 1.5 / 4.7 / 8.8%, upstream market 1.7 / 3.3 / 6.2%, recent prices 0.8 / 2.7 / 2.6%, year-earlier
+prices 1.1 / 2.6 / 5.9%, rainfall and NDVI 1.0 / 2.7 / 7.1%, diesel 0.2 / 0.6 / 0.6%. Describes today's serving model
+(trained to Jun 2026) applied to past months, not each past forecast's model. Saminaka, Aug 2026 to Nov: time of year
+-11.1%, exchange rate -9.6% (official naira strengthening), import gap +10.5%, upstream -0.7%; the analyst's model has
+the naira at +1.2% (street rate) and producing areas at +9.3%. Decks: Downloads
+`20261026_Augmentum_Deck_FEWSNET-GRU_HowGRUWorks_v1.pptx`, `20261026_Augmentum_Deck_FEWSNET-GRU_JointForecast_v1.pptx`.
+
+**Joint forecast production checks (2026-10-29), proposed as the FEWSNET flagship; approved as D-78 below.**
+The analyst's model now runs "as published": his headline inflation is lagged one month (NBS publishes month o's CPI
+around the 15th-16th of o+1), changing his 3- and 6-month forecasts by a median 0.07% (max 2.7%) and his accuracy not
+at all (`src/analyst_forecast.py`; `--as-in-workbook` reproduces his workbook). Checks, same boxes as D-77, shared
+forecasts Jan 2017 to Aug 2026 (`src/joint_production_checks.py`, `outputs/joint_forecast/production_checks/`):
+1. D-45 bar, all years: PASS at 1 / 3 / 6 months (DM p < .001 against naive at each; margin over seed SD 24.2 / 31.8 /
+   76.0; GRU-only on the same forecasts passes too). Oct 2024 to Aug 2026: passes at 3 and 6, not at 1 (DM p .09;
+   the GRU alone loses to naive there).
+2. Accuracy, MAPE joint / GRU / naive, all years: 6.45 / 7.65 / 8.35, 14.69 / 15.26 / 18.30, 18.18 / 19.88 / 23.83;
+   Oct 2024 to Aug 2026: 6.64 / 8.16 / 7.29, 16.04 / 17.89 / 22.51, 25.00 / 27.18 / 42.70. Joint vs GRU DM p < .001 at
+   1 and 6 months all years, .33 at 3. Keep rule (points, 2019-24 / 2025-26): +13.4 / +22.8, -0.7 / +11.6 (p .49),
+   +2.1 / +2.2.
+3. Direction right, all years, joint vs GRU: 72 / 64%, 74 / 72%, 72 / 73%; falls called 56 / 46%, 56 / 54%, 62 / 55%.
+   Median error 2024-26: +0.8 / +4.4 / +21.2% (GRU +1.6 / +6.3 / +23.5%).
+4. Look-ahead: his code passes a truncation test at 8 origins 2018-2026 (identical forecasts); input timing added to
+   docs/PUBLICATION_LAGS.md (weekly quotes: backtest assumes every week of month o was public by the 15th, 73% were
+   in 2025-26).
+5. Ranges, production method on the joint forecast (pool of past misses from 2015, GRU alone before Jan 2017), 80% /
+   90% coverage all years: 84 / 93% (1 month), 82 / 90% (3), 83 / 90% (6), slightly narrower than the GRU's. Oct 2024 to
+   Aug 2026: 82 / 90%, 76 / 84%, 54 / 72% (GRU 82 / 88%, 72 / 84%, 64 / 80%); every 6-month miss there is below the
+   range (forecast too high in the 2025 fall). Live forecasts now carry 80% and 90% ranges.
+Known limits: one manual step (refreshing the analyst's workbook inputs monthly); his street-rate series after Jan 2025
+comes from press quotes; 6-month ranges under-cover in a falling market (both models); fallback to the GRU alone where
+he has no forecast.
+
+## D-78. Owner decision: the joint forecast (GRU + Inflation Adjusted) is the FEWSNET production model
+
+**Decision (owner, 2026-10-29).** Production moves from the GRU alone (D-77) to the joint forecast: our origin price x
+the geometric mean of the two models' predicted changes, where the GRU is the D-77 model unchanged
+(`configs/build3_monthly_fxdaily_gapfilled_pit_parity.yaml`, serving `outputs/production_monthly_parity_serving/`) and
+Inflation Adjusted is the analyst's v4 model, his code unchanged in `vendor/analyst_v4/`, run "as published" (headline
+inflation lagged one month) by `src/analyst_forecast.py` from his workbook's input tabs: feature model at 1 month,
+import switch at 3 and 6. Combination, fallbacks and 80% / 90% ranges in `src/joint_forecast.py`. Basis: the production
+checks above (D-45 PASS at every horizon; better than the GRU alone at every horizon, all years and 2024-26; the first
+version to beat naive at 1 month in Oct 2024 to Aug 2026; truncation test passed; inputs public by the forecast date).
+Accepted with the known limits recorded there: the 3-month two-period test misses by 0.7 points in 2019-24 (not
+significant); 6-month ranges under-cover in a falling market; the analyst's workbook must be refreshed every month (one
+manual step); the backtest assumes all of month o's weekly quotes were public by the 15th. Fallback: where the analyst's
+model has no forecast for a market, the GRU alone is published and flagged. The GRU alone (D-77) becomes the reference
+and stays in the monthly run as the joint forecast's first component. First joint forecast: from August 2026 prices,
+`outputs/joint_forecast/predictions/2026-10-12.csv` (11 markets, with ranges).
+
+
+**The analyst's remaining ideas inside the GRU (2026-10-29).** Each check is production GRU plus one change, same
+pairs, `outputs/d77_checks/v4ideas/` (`summary.csv`, scorer `score_v4ideas.py`, configs `configs/_checks/`, signals
+from `src/build_analyst_signals.py`, yellow panel from `src/build_yellow_panel.py`). Points vs naive against
+production, 2019-24 / 2025-26 targets, at 1 / 3 / 6 months:
+- His weekly signals with Kasuwa fallback, 30% hidden in training (wkhis): +15.2 / +4.7, +3.1 / -3.3, +2.2 / -5.0;
+  passes at 1 month (all-years MAPE 8.30 -> 7.16%; 2024-26 8.16 -> 7.68%, p .03), better in 2025-26 than the FEWS
+  NET-only version (+1.8). Inside the joint forecast it lowers 1-month error from 6.45 to 6.11% all years (p < .001,
+  2019-24 +4.5 points) but adds nothing in 2025-26 (-0.0, p .99): the joint already gets weekly prices from his model.
+- Import parity at the street rate (parpar, scored 26 Oct): passes at 1 month (+3.0 / +5.4); in the joint, +0.1 points.
+- Price and parity volatility: 1 month +2.5 / +3.7 (passes; 2019-24 p .12), worse at 3 and 6; in the joint, +0.3.
+- Maize/sorghum gap: 1 month +0.5 / +1.9, not significant (p .25 / .20); worse at 6 months 2019-24.
+- Street-rate premium and alert: 6 months +1.1 / +3.4, not significant; 3 months -7.7 in 2019-24. Not kept.
+- Fail at every horizon or in 2025-26: monthly retraining (about 0 at 1 and 3, -0.8 / -2.2 at 6), own seasonal pattern
+  vs national (-4.5 at 1 month 2025-26), white/yellow gap, import-parity 24-month anchor (-15.5 / -13.1 at 6 months),
+  duty-change flags, event flags (-4.8 / -5.2 / -5.1 in 2025-26), yellow maize as training data (+1.7 / +2.5 at 1
+  and 3 months in 2019-24 but -10.4 / -8.9 / -7.1 in 2025-26).
+Not adopted; production (D-78) unchanged. Candidate for a future GRU component: wkhis at 1 month (joint gain in
+2019-24 only).
+
+
+## D-79. The analyst's inputs become plain CSV files; no workbook in the monthly run (2026-10-30)
+
+**Why.** The software team will not maintain an Excel workbook, and D-78 left one manual step: refreshing the
+analyst's workbook tabs each month. His code (`vendor/analyst_v4/v2_models.py`, unchanged) only ever reads one bundle
+of tables (`D_OVERRIDE`), which his `refit_feature_model_v4.py` builds from seven workbook tabs. So the bundle is now
+kept as CSV files and rebuilt from them, and the workbook leaves the run path.
+
+**What changed.**
+- `src/analyst_inputs.py export` wrote the seven tabs, once, to `data/analyst_inputs/`: white price, observed flag,
+  yellow price, sorghum (NGN per 100 kg, as his tab), macro (In_Macro B-K), weekly quotes with their source label,
+  zones and zone bands, plus two files for what a person enters: `manual_monthly.csv` (headline_mom, food_mom, cpi,
+  fx_parallel) and `kasuwa_weekly.csv` (the 115 Kasuwa quotes he uses where FEWS NET has no white quote that month).
+  `load_inputs` rebuilds the identical bundle: `check` gives forecasts equal to the workbook's, max relative
+  difference 0.0, as published and as in the workbook; `src/analyst_forecast.py --inputs data/analyst_inputs`
+  reproduces the production `outputs/joint_forecast/analyst_forecasts.csv` exactly (4,837 forecasts), and the
+  truncation test (`src/analyst_truncation_test.py --inputs`) still gives identical forecasts.
+- `src/analyst_inputs_update.py` writes a month's rows from the sources: white price and observed flag from the data
+  team's consolidated file (sheet `Data`, `1 - is_estimate`); yellow and sorghum from the FEWS NET monthly pull;
+  weekly white and yellow from the FEWS NET weekly API (`src/fetch_fewsnet_weekly.py`, now with `--product yellow`),
+  Kasuwa only where FEWS NET has no white quote; fx_official the CBN central-rate monthly mean; world maize, freight
+  and duty from the import parity CSV; the four manual values from `manual_monthly.csv`. Rebuilding Jan-Aug 2026 from
+  the sources (`--check`): white 88 of 88 cells equal, observed 88/88, macro columns the model uses 56/56, FEWS NET
+  weekly quotes 471/471, yellow 36/40, sorghum 55/64 (his history mixes FEWS NET's monthly figure with the mean of
+  weekly quotes for these two). Rebuilding those eight months into a copy and rerunning his model moves the Aug-2026
+  forecasts by at most 0.21% (1 month), 0.07% (3) and 0.13% (6); medians about 0.01%. Without the Kasuwa file the
+  moves reached 4.6%, which is why Kasuwa quotes are their own input.
+
+**Not changed.** His code, the as-published inflation lag, the joint forecast and its ranges. `--workbook` is kept on
+`src/analyst_forecast.py` and the truncation test to compare with any workbook he sends. Still manual each month:
+NBS headline and food inflation and CPI, and the street naira rate (press BDC quotes since Jan 2025), entered as one
+row of `manual_monthly.csv`; new Kasuwa quotes. When he changes his own inputs (new signals, new tabs), the CSV set
+and `load_inputs` must follow; ask him to send changes as code or CSVs rather than a workbook.
+
+
+**Range experiments from the distributions guide (2026-11-03).** Source: `Forecasting_Price_Distributions_Guide.docx`
+(@Izzy, 2 Nov). Experiment only; production ranges unchanged. Script `src/range_experiments.py`, outputs
+`outputs/range_experiments/` (`scores.csv`, `calibration.csv`, `forecast_rows.csv.gz`). Bins on the % change from the
+origin price, fixed before testing: 1 month -5/-2/+2/+5%, 3 months -10/-3/+3/+10%, 6 months -15/-5/+5/+15% (the
+edges that reproduce the guide's 6-month table). Test: shared production pairs, origins Jan 2019 on, FEWS NET observed
+actuals (1,141 / 1,101 / 1,052 rows); every past miss used was known by the forecast date.
+- The scorer reproduces the guide: his feature model at 1 month 1.30 log loss, 0.162 ranked probability score (RPS),
+  75% inside the 80% range, width 19%; import switch at 3 and 6 months and all three no-view baselines also match. His
+  "Inflation-adjusted" row is near his V5 model at 1 month but does not match at 3 and 6 (likely an older version).
+- Route B (each model's forecast times its past misses). RPS skill vs no-view, all test years, 1 / 3 / 6 months: joint
+  forecast with the production method (B0) +27 / +25 / +22%, the best at every horizon; GRU +13 / +22 / +20%;
+  Inflation Adjusted +23 / +15 / +6% (6 months not significant, p .21). Joint B0 80% range holds 84 / 84 / 84% of
+  actuals; calibration good at 1 and 3 months (stated 70%+ happened 83-86%).
+- The guide's repairs do not help: last 3 years only (B1), recency weights (B2), volatility scaling (B3) and B2+B3
+  all lower RPS skill on the joint forecast at 3 and 6 months over the test years; at 1 month B2 and B4 gain 0.4-0.5
+  points (27.7 and 27.5 vs 27.1%) while 80% coverage falls from 84% to 79-81%. B1 / B2 / B4 drop 80% coverage to
+  74-81% at every horizon. Volatility scaling lifts 6-month coverage in 2025-26 from 50% to 62% but widens the range from 84% to 131% of
+  the forecast. The 2025-26 shortfall is bias, not width: at 3 and 6 months every miss is below the range (25% and
+  50% of actuals below, 0% above).
+- Route A (the GRU with a 5-bin head, cross-entropy, same walk-forward; `configs/_checks/range_bins_gru.yaml`,
+  `outputs/range_experiments/route_a/`): RPS skill +2 / +5 / +4% (1 and 6 months not significant), far below the same
+  GRU wrapped in its own misses (+13 / +22 / +20%). Over-confident: the walk-forward temperature settles at 1.6 / 2.2 /
+  2.3 (3.0, the top of the grid, at many 6-month origins); with it, +3 / +4 / -1%. Not pursued.
+Outcome: keep the production range method; bin probabilities can be added to the published forecast from the same
+past misses (they reproduce the published 80% ranges exactly). The open problem is the bias in falling markets.
+
+**Sep and Oct 2026 by proxy, and do the error rates hold up? (owner request, 2026-11-04).** FEWS NET had released
+nothing after Aug 2026 by 4 Nov (API checked: 0 markets for Sep or Oct). Owner: read the two export dates after 4 Nov
+(2026-12-10, 2026-11-10) as 12 and 11 Oct, and the Lashe Money 37,000 per 370 kg row as 370/kg on a 100 kg bag.
+- Inputs: `20261104_Kasuwa_WhiteMaize_Collector_2025-12_2026-10_v1.xlsx` (Downloads; the Jan-Sep collector file plus
+  the 4 Nov export, corrections in its `note` column). `data/analyst_inputs/kasuwa_weekly.csv` gains 16 Sep-Oct quotes
+  (Gombe Biliri/Kumo, Gujungu Hadejia, Giwa; backup in `data/analyst_inputs/_backup/`); every earlier row matched the
+  collector file exactly, and the analyst's forecasts are unchanged (his inputs stop at Aug). CBN daily rate refreshed
+  to 3 Nov (`data/external/20261104_CBN_..._2026-11_v1.csv`; CBN revised one past value, 12 Dec 2023, 848.78 -> 853.28).
+- `src/build_gapfilled_panel.py --extra-standins` (off by default; the default build still reproduces v3 exactly):
+  Kano, Dawanau <- AFEX Dawanau, Kaura Namoda <- AFEX Talata Mafara, Damaturu <- collector Potiskum, level-adjusted by
+  the usual prior-overlap ratio, and only for months after FEWS NET's last release. Allowed earlier, AFEX Dawanau would
+  replace Kano's Feb-Mar 2025 interpolation (679 -> 680) with 531 and 515. Panel v8
+  (`20261104_FEWSNET_Maize_Monthly_GapFilled_Panel_v8.xlsx`) = v3 + AFEX maize v3 + AFEX chat to 30 Oct (old crop
+  only) + the collector file + these stand-ins, through Oct 2026. Through Aug it differs from v3 in 15 cells, all the
+  AFEX corrections already in v5/v6 (e.g. Saminaka Oct 2024 465 -> 587, the old-crop fix). Sep has 9 markets, Oct 8;
+  Maiduguri, Ibadan, Lagos, Gwandu, Gombe, Gujungu have no value (Mubi none in Oct).
+- GRU rerun, no retraining (production checkpoint cut 2026-06-01, copied into `outputs/proxy_20261104/`): control run
+  reproduces the 12 Oct production file exactly. Origins Sep and Oct 2026 on v8 (Oct parity = Sep carried forward,
+  `..._OctIsSepCarriedForward_v1.csv`); origins Jun and Jul 2026 on v3 cut at the origin, for 3-month forecasts of Sep
+  and Oct (the cut-2026-06-01 checkpoint is point-in-time for origins Jun on; the checkpoint for Mar-Apr origins was
+  not saved, so 6 months is the analyst's model only).
+- Scored (`src/proxy_sepoct_check.py`, `outputs/proxy_20261104/sepoct_summary.csv`, `sepoct_rows.csv`) against the
+  proxies, n = 8-9 per set. Headline MAPE, proxy actuals as in v8: issued Aug -> Sep joint 6.8% (backtest 2025-26 6.6%),
+  naive 6.0%, 9 of 9 inside the 80% range; Jun -> Sep 3 months joint 10.6% (backtest 16.8%), naive 7.2%; Jul -> Oct 3
+  months joint 22.6%, naive 13.7%, 5 of 8 inside, 3 above; analyst 6 months 13.1% (Sep) and 26.0% (Oct) against his
+  backtest 28.2%; GRU from the proxied Sep origin to Oct 10.5% (backtest 8.0%), naive 7.2%. Every set under-forecasts
+  (bias -5 to -26%): the models expected the usual post-harvest fall; the proxies show prices rising into October.
+- The measuring stick is uncertain at harvest. In past Sep-Oct months FEWS NET sat further below AFEX than in other
+  months (Dandume 0.81 against 0.96, 8 months; Saminaka 0.83 against 0.95, 5 months), so v8's AFEX-based Sep-Oct values
+  are probably about 15% high. With harvest-month ratios: issued Aug -> Sep 9.5% (naive 9.0%), 6 of 9 inside;
+  Jul -> Oct 19.8%, 7 of 8 inside; Sep -> Oct GRU 7.7% (naive 5.0%). FEWS NET's own Aug -> Oct median move was
+  -16% to -37% in 2016-18, 2020-21 and 2023 (+9% in 2019, +2% in 2022), so a rise in Oct 2026 would be unusual.
+Outcome: 1-month error holds at about the backtest level; 3 months from July misses low by about 20%, beyond the
+backtest, but the proxy level in harvest months is uncertain by about as much as the errors. Not a verdict until FEWS
+NET releases Sep and Oct. Production unchanged; the Oct-origin GRU forecasts (`gru_origin_202610_forecasts_with_ranges.csv`)
+sit 15-30% above production's Nov forecasts because the Oct proxy prices are high.
+
+**Follow-up the same day: harvest ratio applied, and FEWS NET's weekly September figures.** At the owner's request the
+AFEX fills were re-levelled with the harvest-month ratio (`src/build_gapfilled_panel.py --harvest-ratio`: an AFEX fill in
+Sep or Oct uses the median FEWS NET / AFEX ratio over prior Sep-Oct overlaps, at least 5, point in time). Panel v9
+(`20261104_FEWSNET_Maize_Monthly_GapFilled_Panel_v9_HarvestRatio.xlsx`) differs from v8 in 13 cells: Dandume, Kano,
+Kaura Namoda and Saminaka in Sep-Oct 2026, plus Dandume Oct 2024 and Oct 2025 and Saminaka Oct 2024, Sep 2025 and Oct 2025
+(history, not read by the Sep and Oct origins' 6-month input windows). The GRU was rerun from Sep and Oct on v9
+(`outputs/proxy_20261104/gru_serving_origin_2026{09,10}_v9harvest/`); Sep -> Oct scored 11.7% on v9 against 10.5% on v8.
+
+FEWS NET's weekly series (`src/fetch_fewsnet_weekly.py`, 4 Nov) already holds Sep 2026 for 8 markets (Biu, Damaturu,
+Dandume, Ibadan, Kaura Namoda, Maiduguri, Mubi, Potiskum; not Kano). Its monthly mean equalled the published monthly value
+in 1,791 of 1,791 market-months from 2015 to Jun 2026 (Jul-Aug 2026 within 2.6%, Dandume Aug 6.4%), so it is a close,
+provisional stand-in for the monthly release. Scored on it (`src/proxy_rescore.py`, `outputs/proxy_20261104/rescore_*.csv`):
+issued Aug -> Sep joint 4.7% (do-nothing 4.6%, 8 of 8 inside the 80% range; backtest 6.6%); Jun -> Sep joint 6.3% (do-nothing
+2.3%; backtest 16.8%); analyst Mar -> Sep 13.2% (do-nothing 20.1%; backtest 28.2%). Every set still under-forecasts (bias
+-4.7% to -13.2%). Against FEWS NET, the v8 proxies were off by -11.0% (Mubi) to +8.8% (Kaura Namoda); the harvest ratio
+moved Dandume from +3.8% to -12.6% and Kaura Namoda from +8.8% to +11.6%, i.e. further away in September. Outcome: on
+FEWS NET's own numbers the September error rates hold; the poor proxy-based September scores came from the proxies.
+October is still scored only on proxies, which missed FEWS NET by up to 11% in September, so the October results are not a
+verdict. Recommendation (owner to decide): keep v8 as the reference panel and do not adopt the harvest ratio.
+
+**Owner decision (2026-11-04): keep panel v8, drop the harvest ratio.** v8 stays the reference panel for the proxy check
+and any Sep-Oct 2026 runs. `--harvest-ratio` stays in `src/build_gapfilled_panel.py`, off by default, only so the v9 check
+above can be reproduced; it is not used in any run from here on.
+
+**Joint forecast from the Sep and Oct proxy origins (same day).** The analyst's model was run on a copy of his inputs
+extended to Sep and Oct 2026 (`src/proxy_analyst_inputs.py` -> `outputs/proxy_20261104/analyst/inputs_v8/`; production
+`data/analyst_inputs/` untouched; his forecasts for every earlier origin reproduce production exactly, 4,837 rows). New
+inputs: v8 Sep/Oct prices as his white price (white_observed 0); FEWS NET weekly white quotes for Sep plus Kasuwa where
+FEWS NET has none; NBS Sep 2026 CPI (headline m-o-m 0.06, food -1.55; NBS rebased to 2024 = 100 with this report, so Sep
+CPI is chained from Aug and Oct left blank, which no 2026 forecast reads); street naira ESTIMATED from press BDC quotes,
+his post-Jan-2025 method (Sep 1395, Oct 1377; owner to confirm); CBN official monthly mean; import parity Sep as NADIH
+published it, Oct = Sep carried forward; no yellow (FEWS NET weekly yellow ends 26 Aug) or sorghum for Sep-Oct.
+Sep -> Oct, 1 month, on v8 actuals (8 markets): joint 8.9%, analyst 8.9%, GRU 10.5%, do-nothing 7.2%; bias -8.8%; 7 of 8
+inside the 80% range (`outputs/proxy_20261104/analyst/joint_sep_oct_origins_v8.csv`). Oct-origin joint forecasts for
+Nov 2026 are within -2.5% to +7.9% of the Oct proxy price.
+
+Import parity, two open points: (1) no Oct row exists (the NADIH sheet ends Sep; IMF's Oct maize price was not yet on FRED
+on 4 Nov), so every Oct-origin run carries Sep forward; (2) NADIH's world maize price for Sep (208.7 USD/t) and Aug (224.0)
+differ from IMF via FRED (PMAIZMTUSDM, fetched 4 Nov: 236.9 and 221.3), while Apr-Jul match FRED exactly. At FRED's Sep
+value the Sep parity would be about 387 NGN/kg instead of 350 (+11%). Not changed here; to be confirmed with NADIH.
+
+**Owner decision (2026-11-04): use FRED's Sep world maize price; rerun.** Parity file
+`data/external/20261104_NADIH_ImportParity_Maize_Monthly_2006-01_2026-10_SepFobFRED_OctCarried_v1.csv`: Sep fob 236.92
+USD/t (IMF via FRED, PMAIZMTUSDM) instead of NADIH's 208.7, parity 387.4 NGN/kg instead of 349.9; Oct = Sep carried
+forward; every other month unchanged. Reruns: GRU `outputs/proxy_20261104/gru_serving_origin_2026{09,10}_fredparity/`,
+analyst `outputs/proxy_20261104/analyst/inputs_v8_fredparity/` (`src/proxy_analyst_inputs.py --parity`), joint
+`outputs/proxy_20261104/analyst/joint_sep_oct_origins_v8_fredparity.csv`. Sep -> Oct on v8 (8 markets): joint 8.2% (was
+8.9%), analyst 8.4% (8.9%), GRU 9.7% (10.5%), do-nothing 7.2%; bias -7.9%; 7 of 8 inside the 80% range. Oct origin: the
+higher parity switches the analyst's import window OFF (it was ON at NADIH's price: Nigerian maize above landed import
+cost while duty-free), so his 3- and 6-month forecasts rise a median 18% and 33% and the joint 10% and 17%; the 1-month
+forecasts move about 1%. The Oct-origin 3- and 6-month forecasts therefore hinge on the parity, and Oct's parity is still
+Sep's carried forward. Aug's NADIH value (224.0 against FRED 221.3) was left as is.
+
+**6-month GRU forecasts for Sep and Oct 2026 (owner request, 2026-11-04).** The GRU was retrained point in time with the
+production config at cuts 2026-04-01 and 2026-05-01 (`src/run.py --cuts 2015-09-01 2026-0M-01 --save-latest-cut-models
+--require-horizons 1`; 1,331 training windows each; `outputs/proxy_20261104/gru_cut_20260{4,5}01/`) and forecast from the
+production panel cut at Mar and Apr 2026 (`--max-staleness-months 12`, since those origins are now over 6 months old).
+Joint = production combination with the analyst's forecasts for the same origins; ranges by the production method.
+Scores (`outputs/proxy_20261104/h6_joint_scores.csv`): Mar -> Sep on FEWS NET weekly (8 markets) joint 11.2% MAPE / 40.4
+NGN/kg MAE, GRU 10.3%, analyst 13.2%, do-nothing 20.1%, direction 8 of 8, 8 of 8 inside the 80% range, bias -11.2%;
+backtest 6-month joint 2025-26 26.4%. Apr -> Oct on v8 proxies (8 markets) joint 23.9%, GRU 21.5%, analyst 26.0%,
+do-nothing 22.8%, bias -23.9%, 8 of 8 inside the range.
+
+**FEWS NET weekly feeder (owner request, 2026-11-04).** Why it was missed: the monthly run, the release monitor
+(`src/fewsnet_monitor.py`) and the D-77 setup all read FEWS NET's monthly series only; the weekly quotes come from a
+separate per-dataseries query (`schedule=Weekly`) and reach the API about 4 days after each week (Sep 2026 complete for
+8 markets on 4 Oct), while the monthly series still had no Sep on 4 Nov. Our 12 Oct forecast could have started from Sep.
+`src/fewsnet_weekly_feeder.py` turns the weekly quotes into a month value that keeps averaging as weeks arrive, with weeks
+in / expected (Wednesdays) and status complete / closed_with_gaps / partial; checked against the published monthly
+values, 98% of 1,901 complete months match within 0.5% (Aug 2026 is among the exceptions: Dandume weekly 330.5 against
+monthly 310.5). `src/build_gapfilled_panel.py --fews-weekly-feed` uses it for months after the last monthly release,
+ahead of every proxy; off by default, and the default build still reproduces v3 exactly. Panel v10
+(`20261104_FEWSNET_Maize_Monthly_GapFilled_Panel_v10_WeeklyFeed.xlsx`) = v8 + the feed: Sep 2026 for Biu, Damaturu,
+Dandume, Ibadan, Kaura Namoda, Maiduguri, Mubi, Potiskum from FEWS NET weekly (6 proxies replaced, 2 markets added);
+Oct unchanged (no Oct weeks yet). RUNBOOK step 0 added. Six markets have had no weekly series since Jan 2025 and still
+need proxies. Not yet decided: forecast timing (official forecast once the month is complete versus mid-month
+provisional runs) and the analyst's inputs (his white price comes from the data team's consolidated file).
+
+**Sep-origin GRU and joint rerun on panel v10 (owner request, 2026-11-04).** Monthly panel
+`data/panel_monthly_gapfilled_pit_v10_202609.parquet`; GRU `outputs/proxy_20261104/gru_serving_origin_202609_v10/`
+(production checkpoint, FRED Sep parity); analyst `outputs/proxy_20261104/analyst/inputs_v10/` (`--panel` v10; FEWS NET
+weekly cells flagged observed), earlier origins unchanged; joint `outputs/proxy_20261104/analyst/joint_sep_origin_v10.csv`.
+11 markets now forecast from Sep (Ibadan and Maiduguri added; 8 start from FEWS NET's own Sep price). Sep -> Oct against the
+unadjusted Oct proxies (8 markets): joint 9.4% (v8-origin run 8.2%), GRU 11.7%, analyst 8.2%, do-nothing 8.4%, bias
+-9.4%, direction 1 of 8. This mixes FEWS NET-level starting prices with proxy-level actuals (the Sep proxies sat above
+FEWS NET); against Oct proxies re-levelled by each market's Sep FEWS NET / proxy ratio (5 markets) the joint is 8.7%,
+against 8.9% for the v8-origin run on the same 5 markets. October needs FEWS NET's own numbers before any verdict.
+
+**Correction (2026-11-04, later): FEWS NET published Sep 2026 monthly on 4 Oct; our check was wrong.** A single
+country-wide API request spanning Jun-Sep 2026 returns Jun, Jul and Aug only (891 records) and silently drops Sep; each
+month requested on its own is complete. `src/fewsnet_monitor.py` and the 4 Nov "0 markets for Sep" check used such a
+multi-month window, so every statement above that FEWS NET had not released Sep, or that its monthly series lagged the
+weekly one, is wrong: Sep monthly wholesale white maize is out for 9 markets (Biu 310.16, Damaturu 349.60, Dandume 318.60,
+Ibadan 450.00, Kano 368.00, Kaura Namoda 346.40, Maiduguri 350.00, Mubi 326.40, Potiskum 372.00 NGN/kg), status_changed
+4 Oct 2026, the same day as the last weekly quote, and equal to the weekly means. So the Sep scores "on FEWS NET weekly"
+above are on FEWS NET's published values, plus Kano (368.00, against v8 proxy 362.34). Our 12 Oct forecast could have
+used Sep as its origin. Fixed: the monitor now requests one month at a time; feeder docstring and RUNBOOK step 0
+corrected. `src/fetch_fewsnet_weekly.py` queries one dataseries over its full history and is not affected. Oct 2026: no
+FEWS NET record for Nigeria in any product, monthly or weekly, as of 4 Nov (single-month request).
+
+**Panel v11 (2026-11-04): FEWS NET Sep 2026 as observed.** `src/build_gapfilled_panel.py --fews-monthly-extra` adds FEWS NET
+monthly values published after the API export the panel reads; v11 = v8 + Sep 2026 for 9 markets
+(`data/external/20261104_FEWSNET_API_Nigeria_WhiteWholesale_Monthly_2026-09_v1.csv`, published 4 Oct) flagged observed.
+Sep now enters the point-in-time level ratios of the Oct fills, which moved by at most 1.1% (Biu 330.69 -> 326.99). Sep
+proxies remain only for Giwa and Saminaka; Oct is all proxy. Colour-coded workbook:
+`20261104_FEWSNET_Maize_Monthly_GapFilled_Panel_v11_SepFEWSNET.xlsx`. Next check of FEWS NET for Oct: 5 Nov 2026.
+
+**Correction to the correction (2026-11-05): the cause of the 4 Nov miss is not confirmed.** On 5 Nov the same
+country-wide Jun-Sep 2026 request returned all four months (1,188 rows, 297 per month), so a multi-month request does
+not always drop the latest month, and there is no row cap. The API sends `Cache-Control: max-age=900, private`; Python's
+urllib keeps no cache, so a client cache does not explain it either. What stands: on 4 Nov that request returned 891 rows
+without Sep, and Sep had been published on 4 Oct. `src/fewsnet_monitor.py` now (1) requests each month on its own with a
+cache-busting parameter, which the API accepts and ignores, and (2) repeats the multi-month request and shows a red
+warning if its row count differs from the per-month total. October 2026 check, 5 Nov 08:56: no Nigeria records of any
+product, monthly or weekly; the last weekly white maize quote is 30 Sep.
+
+**FEWS NET revision check, full history (2026-11-06).** `src/fewsnet_revision_check.py` re-pulled Nigeria Oct 2004 to
+Oct 2026, one month per request with a cache-busting parameter (265 requests; raw rows in
+`data/external/20261106_FEWSNET_API_Nigeria_AllRows_Monthly_2004-10_2026-10_v1.parquet`), and compared them with the
+export the production panel reads (`20261012_FEWSNET_API_Nigeria_MarketPrices_2003-10_2026-08_v2.xlsx`). Results in
+`outputs/fewsnet_revisions_20261106/`:
+- White maize wholesale: 2,273 market-months unchanged; 14 revised, all Jul and Aug 2026 (Dandume Aug 310.50 -> 330.50,
+  +6.4%; Kano Aug 380 -> 370, -2.6%; Damaturu Aug 350.00 -> 341.50; the rest within 2.5%); 9 added (Sep 2026). Before
+  2026, 14 cells differ by 0.01 NGN/kg at most, which is rounding (tolerance set to 0.011), not revision.
+- Diesel retail: 18 revised, all Jul and Aug 2026 (Potiskum Aug 2,200 -> 2,050, -6.8%; Damaturu Aug 1,831 -> 1,728,
+  -5.6%; Biu Jul 1,910.2 -> 1,988.2, +4.1%); 9 added (Sep 2026). The GRU reads diesel, so its inputs moved too.
+- Eight months return no rows (Oct and Nov 2024, Feb, May, Jun, Jul and Oct 2025, Oct 2026); all but Oct 2026 are empty
+  in our export too (no collection), so nothing was dropped.
+- The revised rows still carry status_changed 4 Aug (Jul) and 30 Aug (Aug) 2026, before our 5 Oct pull, and the CSV
+  endpoint now returns the same revised values as the JSON one. So FEWS NET edited these values in place after 5 Oct
+  without changing the record's dates: a revision can only be found by comparing values. RUNBOOK step 0 now re-checks
+  the last six months every run.
+Not yet done: rebuilding the production panel with the revised Jul and Aug values and re-scoring the Jul and Aug 2026
+targets; this goes with the owner's decision on which panel production uses (v3 to Aug, or v11 with Sep). The 12 Oct
+production forecast started Dandume from 310.50 against FEWS NET's revised 330.50.
+
+**Production panel rebuilt with FEWS NET's revised Jul and Aug 2026 (owner request, 2026-11-06).** Inputs:
+`Downloads/20261106_FEWSNET_API_Nigeria_MarketPrices_2003-10_2026-08_v3.xlsx` (the 12 Oct v2 export with the 14 white
+maize and 18 diesel Jul/Aug 2026 cells replaced; sheet revisions_20261106) and
+`data/panel_weekly_oos2026_fewsdiesel_rev20261106.parquet` (the weekly drivers with Jul/Aug 2026 diesel scaled by
+FEWS NET's revision; 81 weekly rows; the stored diesel is FEWS NET x a fixed per-market splice ratio, checked constant,
+so the scaling is exact). New options: `build_gapfilled_panel.py --fews-export`, `build_monthly_gapfilled.py
+--weekly-drivers`; both default to the old inputs, and the default builds still reproduce panel v3 and the production
+monthly panel and grid exactly. Gap-filled workbook v12
+(`Downloads/20261106_FEWSNET_Maize_Monthly_GapFilled_Panel_v12_RevisedJulAug.xlsx`, same options as v3): 14 cells differ
+from v3, all observed Jul/Aug prices; no fill moved. Monthly panel vs production: price and target_price 14 cells,
+upstream_price 20, diesel 9 (Aug row only; drivers lag one month), grid actual 42 rows, naive 7 (Jul origins); grid
+still 5,068 rows. Installed as `data/panel_monthly_gapfilled_pit.parquet` and `data/monthly_grid_gapfilled_pit.parquet`;
+the 12 Oct files kept as `data/*_pit_v3_20261012.*`. Still through Aug 2026 (Sep not added; that is the separate panel
+decision). Re-score of the joint backtest on the revised actuals, forecasts as issued
+(`outputs/joint_forecast/backtest/20261106_raw_errors_mae_mape_vs_naive_revisedJulAug.csv`): every figure moves by
+0.5 NGN/kg MAE or less, except 2026 Jan-Aug: analyst 1-month MAE 14.1 -> 14.7, joint 6-month MAE 46.4 -> 45.9.
+Not rerun: the d75 evaluation outputs and the 12 Oct production forecast (kept as issued).
+
+**September-origin forecast rerun on the corrected panel (owner request, 2026-11-06).** Panel v13
+(`Downloads/20261106_FEWSNET_Maize_Monthly_GapFilled_Panel_v13_SepFEWSNET_RevisedJulAug.xlsx`) = v11's options with the
+revised FEWS NET export (`--fews-export ..._v3.xlsx`), built --through 2026-09. The Kasuwa collector file v11 used
+(`20261104_Kasuwa_WhiteMaize_Collector_2025-12_2026-10_v1.xlsx`) and its October source CSV are no longer on this
+machine; v13 reads `Price Data From January Till Date.xlsx` directly (the same quotes to 28 Sep). Check: every cell to Sep
+2026 equals v11 except the 14 revised Jul/Aug prices. Monthly panel `data/panel_monthly_gapfilled_pit_v13_202609.parquet`
+(revised weekly drivers). GRU: production checkpoint (cut 2026-06-01) with FRED Sep import parity
+(`outputs/sep_origin_20261106/gru_serving/`); analyst: his model on proxy inputs with the v13 Sep prices, FRED Sep
+parity, street naira 1,395 (estimate, not yet confirmed by the owner). Result:
+`outputs/sep_origin_20261106/20261106_FEWSNET_JointForecast_OriginSep2026_v1.csv` (11 markets, 1/3/6 months, 80% and 90%
+ranges, production method). Against the 4 Nov run on uncorrected Jul/Aug (panel v10): every joint forecast within
+1.2% (largest Biu 6 months, 304.0 -> 300.4). Not published; production files unchanged.
+
+**Per-market ranges (owner hypothesis, 2026-11-06): calmer markets should get calmer ranges.** `src/range_per_market.py`,
+results in `outputs/range_per_market_20261106/`. Same joint misses as production, revised Jul/Aug actuals, walk-forward
+(misses with target at or before the origin), targets Jan 2019 to Aug 2026 (1,154 / 1,140 / 1,130). Settings fixed before
+the run (own-market minimum 24 misses; shrinkage weight 24). Interval score: width plus 2/alpha x the distance outside,
+% of actual, lower is better; t = Newey-West on target-month means.
+- The pooled range is too wide for calm markets and too narrow for volatile ones at 1 month: price inside the 80% range
+  89.9% for the calmer half of markets against 77.7% for the more volatile half (Ibadan 95.5%, Lagos 95.7%, Potiskum
+  91.7%; Saminaka 71.4%, Biu 73.8%). Smaller at 3 months (87.8% / 81.6%) and 6 months (87.5% / 82.4%).
+- Own-market ranges at 1 month: interval score 3.2% better (t -3.7), inside 81.9% (pooled 84.1%), median width 24.1%
+  (25.0%), market coverage gap from 80% halves (7.6 to 4.2 points); calm half width 25.0% -> 20.8% with 82.1% inside;
+  volatile half 25.0% -> 28.0% with 81.7% inside. Also better in Oct 2024 to Aug 2026 (5.9%, t -2.4). Scaled-by-misses
+  1.9% better (t -4.8); scaled-by-price-volatility 1.7% (t -3.1).
+- At 3 months no method beats pooled (own -0.1%, t -0.1); at 6 months all are worse (own +2.0%; scaled-by-misses +1.1%,
+  t 3.5). Over longer horizons nationwide moves dominate and one market's ~100 misses are too few to beat the pool.
+- The pooled 80% range held 84-89% of the time in 2019-24 at every horizon, so it is somewhat wide in normal years; in
+  Oct 2024 to Aug 2026 it held 54% at 6 months (prices below it), and no per-market method changes that.
+Proposed (not adopted, owner's decision): own-market ranges at 1 month, pooled at 3 and 6 months. Example from Sep 2026
+prices, 1-month 80% width: Ibadan 24.6% -> 17.6%, Potiskum 18.6%, Maiduguri 19.7%; Saminaka 31.1%, Biu 29.3%.
+
+**Calm-period vs shock-period ranges (owner hypothesis, 2026-11-06).** `src/range_regimes.py`, results in
+`outputs/range_regimes_20261106/`. One range for calm months and one for shock months, each from past misses whose
+origin was in the same regime (at least 60, else pooled); then layered per market (own-market range stretched by the
+regime ratio; or same-regime misses scaled to the market's miss size). Regime at the origin, point-in-time; settings fixed
+before the run: SHOCK = above the 75th percentile, up to the origin, of (price) the root mean square of all markets'
+1-month log price changes over the last 3 months, or (fx) the absolute 3-month change in the CBN central rate.
+Shock months with the full-history threshold: price 27 of 96 since Oct 2018 (mid-2020 to Jan 2021, late 2021, Jun 2023
+to Mar 2024, Jun-Aug 2024, Aug-Oct 2025); fx 34 of 96 (2020, mid-2021, late 2022, mid-2023 to Nov 2024, ...). Point-in-
+time shares of test forecasts: price 33-35%, fx 48-51%. Targets Jan 2019 to Aug 2026.
+- Pooled coverage does differ by regime at 1 month: 86.1% inside in calm months vs 79.5% in shock months (price), 90.0% vs
+  78.2% (fx). At 3 and 6 months it reverses for price shocks (83.5% vs 88.2%; 81.0% vs 94.3%): after a price shock the
+  next 3 to 6 months are not more volatile than usual.
+- On its own the regime range does not help: 1 month price -0.8% interval score (t -0.5), fx +0.7% (t 0.6); 3 months
+  +6.6% (price) and +4.7% (fx, t 2.5) worse; 6 months +3.8% and +13.9% (fx, t 2.0) worse.
+- Layered per market: 1 month price -3.5% (t -1.7), fx -2.5% (t -2.0), against -3.1% (t -3.5) for per-market alone, so
+  no gain over per-market alone and less reliable; worse at 3 and 6 months (+4% to +15%). In Oct 2024 to Aug 2026 the
+  layered version is better at 1 month (price -8.0%, t -3.1; fx -7.0%) but worse at 6 months (fx +27.6%).
+Conclusion: not adopted; the per-market range at 1 month (entry above) remains the best change found.
+
+## D-80. Per-market ranges at 1 month in production (owner decision, 2026-11-06)
+
+**Decision.** `src/joint_forecast.py live` sets the 1-month 80% and 90% ranges from the market's OWN past joint misses
+(`range_quantiles`, at least 24, else pooled); 3- and 6-month ranges stay pooled over markets. Evidence: the per-market
+range entry above (`src/range_per_market.py`): interval score 3.2% better at 1 month (t -3.7), no gain at 3 months,
+worse at 6. Past misses are now scored on the production grid's actuals (`revised_actuals`, so FEWS NET's later
+revisions count). Output gains `range_method` per row. `src/joint_production_checks.py` uses the same rule and also
+reports the old pooled rule ("joint pooled"); previous checks kept in `outputs/joint_forecast/production_checks_20261029/`.
+
+**Checks (joint, 1 month, origins Jan 2017 to Jul 2026).** 80% range: inside 81.7% (pooled 83.9%), median width 25.6%
+(25.5%); Oct 2024 to Aug 2026 82.9% (81.5%). 90%: 92.6% (93.2%); Oct 2024 to Aug 2026 94.5% (89.7%). 3 and 6 months
+identical to before; "joint pooled" reproduces the 29 Oct checks exactly. In 2023-24 (targets) the 1-month 80% range
+held 72.4% per-market against 74.9% pooled, with most misses above the range (prices rising), so per-market is not better
+in that period; it is over all years and in Oct 2024 to Aug 2026.
+
+**First use.** The forecast from Sep 2026 prices (`outputs/sep_origin_20261106/20261106_FEWSNET_JointForecast_OriginSep2026_v2.csv`,
+not yet published: street naira and import parity still to confirm): forecasts and 3/6-month ranges identical to v1;
+1-month 80% widths from 24.6% for every market to 17.6% (Ibadan) through 31.1% (Saminaka).
+
+**Note received the same day** (suggestions passed on by the owner), checked against the record:
+- "Build the per-market scale factor D-24 says was never added": D-24 is the retired split-conformal method of
+  `src/intervals.py` (weekly models, decommissioned 2026-09-28). For the current ranges it has now been built and tested
+  three ways (own-market misses; pooled misses scaled to each market's miss size; scaled to each market's price
+  volatility); adopted at 1 month above.
+- "Change the default 60/40 split so recent years help set the ranges, then re-check 2023-24": the 60/40 calibration /
+  test split is D-24's; the production ranges (D-78) use every miss known by each forecast date, so 2023-24 and 2025-26
+  already set them. Weighting recent misses more was tested on 3 Nov (last 3 years only; 2-year half-life): narrower,
+  less accurate at 3 and 6 months. 2023-24 re-checked above.
+- "The 90% range for Damaturu at 6 months goes as low as NGN 57/kg": not the production range. Damaturu's 6-month 90%
+  floor is 220.3 in the 12 Oct forecast and 237.5 from Sep 2026 prices; production ranges are multiplicative, so they
+  cannot fall near zero. D-24's symmetric interval (forecast +/- qhat x origin price, 6-month 90% qhat 0.57 to 0.77)
+  gives 69 to 139 from today's Damaturu price, so the figure most likely comes from that retired method. Showing only
+  the 80% range is the owner's call; the 90% range holds 90-93% of the time in the checks.
+
+**Production data refresh for the forecast from Sep 2026 prices (owner request, 2026-11-06: "all moving parts up to
+date").** Staleness audit of every GRU input, then:
+- **Prices.** Production panel = gap-filled v13 (v11 options + FEWS NET's revised Jul/Aug; Sep observed for 9 markets,
+  Giwa and Saminaka filled), through Sep 2026. FEWS NET had no Oct data in any product at 09:32 on 6 Nov. Previous
+  production files kept as `data/*_pit_v12_20261106.*` (v12, to Aug). Against v12: 15 earlier filled prices differ (the
+  owner-accepted v8 AFEX corrections and stand-ins), training targets identical.
+- **Grid.** `build_monthly_gapfilled.py` had the last origin fixed at Jul 2026; it now follows `--last-month` (last origin
+  = the month before), so Aug 2026 origins are scored (9 one-month rows). Default build unchanged (checked equal to the
+  12 Oct grid).
+- **Rainfall and NDVI** were 4-5 months stale in production (rainfall to 17 Jun, NDVI to 20 May 2026, carried forward
+  since). WFP CHIRPS (rfh) and MODIS NDVI (vim), state level, from HDX (updated 3 Nov; the files were read in the
+  browser pane because HDX answers scripted downloads with HTTP 202 and no body; 999 rainfall and 555 NDVI values, sums
+  checked against the browser): `data/external/hdx_20261106/`. Rainfall Jan-1 Jun 2026 replaced (our copy held CHIRPS
+  preliminary values; HDX now final; 2022-25 identical to the decimal); new dekads to 21 Sep (final; Oct preliminary,
+  not used). NDVI: history kept to 11 May (later vintages differ by about 0.004 from smoothing), new dekads 21 May to
+  11 Oct. `climate_assignment.py` (Maize-Forecasting repo, run on a scratch copy) reproduces every pre-2026 weekly value
+  exactly. New weekly drivers: `data/panel_weekly_oos2026_fewsdiesel_v20261106.parquet` (+ `.log.json`).
+- **Diesel.** FEWS NET Sep 2026 retail diesel (published 4 Oct) added for its 9 markets with each market's fixed splice
+  ratio (Dandume 1,745 -> 2,040, Damaturu 1,728 -> 1,944 NGN/litre in FEWS NET terms). The other 7 markets' diesel has
+  been carried forward since the NBS state series ended in Sep 2024; no newer source (known limit).
+- **CBN daily rate** to 5 Nov 2026 (`20261106_CBN_API_..._2026-11_v1.csv`); one historical value changed (12 Dec 2023
+  central 848.78 -> 853.28). Production config points to it.
+- **Import parity.** NADIH's fob equals FRED's IMF maize price in 247 of 249 months; Aug and Sep 2026 differed (NADIH
+  provisional 224.0 and 208.7, FRED 221.30 and 236.92). Aug/Sep replaced with FRED, NADIH freight, rate and duty kept:
+  `20261106_NADIH_ImportParity_..._AugSepFobFRED_v1.csv`; Sep parity 349.93 -> 387.37 NGN/kg. Production config points to
+  it. FRED had no Oct value on 6 Nov.
+- **GRU retrain due** (3-month cadence; serving cut 2026-06-01). `run.py --serving-cut YYYY-MM-DD` (new, needs
+  --save-latest-cut-models) fits one extra, final cut for live forecasting although no scored origin follows it yet
+  (Sep's 1-month actual is unpublished), using only windows whose last target is before the cut; every other cut is
+  unchanged. Retrain to `outputs/production_monthly_parity_serving_20261106/` (cut 2026-09-01) and backtests to
+  `outputs/d75_monthly_parity_pit_20261106/h{1,3,6}` on the refreshed data; results in the next entry.
+
+**GRU retrain, analyst update and recreation pack v4 (2026-11-06).**
+- GRU: serving cut 2026-09-01 (1,361 training windows; cut 2026-06-01 had 1,346) installed as
+  `outputs/production_monthly_parity_serving/` (previous kept as `..._cut20260601/`); backtests rerun on the refreshed
+  data installed as `outputs/d75_monthly_parity_pit/` (previous as `..._20261012/`). On the same forecasts the backtest
+  error is unchanged (MAPE 8.31 / 16.02 / 22.27 against 8.31 / 16.01 / 22.27). Some old forecasts moved by up to 3% (one
+  seed) with identical training sets: CPU training is not bit-for-bit repeatable (best validation loss differs in 72 of
+  308 seed fits, the stopping epoch in 3); medians barely move. Forecast from Sep 2026 prices against this morning's
+  run (cut 2026-06-01, stale climate): -1.1% / +2.7% / +11.4% median at 1 / 3 / 6 months; decomposed with the old
+  model on the new inputs, almost all is the climate refresh (-1.9% / +1.2% / +9.6%), FX and parity 0.0%, the retrain
+  about +1%.
+- Analyst: the owner confirmed (6 Nov) the four staged items: street naira Sep 1,395; NBS Sep headline +0.06%, food
+  -1.55%; white maize prices from the production panel instead of the data team's consolidated file (whose 15 Oct copy
+  held old Sep stand-ins and pre-revision Jul/Aug); world maize Aug/Sep from FRED. `data/analyst_inputs/` replaced by
+  the staged inputs (previous kept as `data/analyst_inputs_20261030/`); `outputs/joint_forecast/analyst_forecasts.csv`
+  rerun (previous kept as `..._20261030.csv`): origins before Jun 2026 identical, Jun-Aug 2026 up to 4.1%.
+- Production forecast from Sep 2026 prices: `outputs/joint_forecast/predictions/2026-11-06.csv` (11 markets, no notes;
+  1-month ranges per market, D-80). Joint backtest (targets Jan 2017 to Sep 2026): MAPE 6.45 / 14.65 / 18.13 against
+  "no change" 8.33 / 18.22 / 23.80; D-45 passed at all horizons over all years and at 3 and 6 months in Oct 2024 to Sep
+  2026, not at 1 month there (as on 29 Oct); 80% range coverage 81.8 / 81.9 / 83.0%. Analyst truncation test passes.
+- `build_gapfilled_panel.py --afex-chat` now also takes the overrides CSV extracted from the AFEX WhatsApp export
+  (`data/external/20261106_AFEX_Chat_OldCropOverrides_Maize_Monthly_v1.csv`; identical panel), so the export, which holds
+  members' names and phone numbers, is not shared. `src/climate_refresh.py` (new) scripts the rainfall / NDVI / diesel
+  refresh and reproduces today's weekly drivers exactly.
+- Recreation pack v4 (`Downloads/20261106_Augmentum_Recreation_FEWSNET-JointForecast_v4.zip`): code (files kept out of git and
+  local-only notes excluded), data, sources, trained model, backtests, expected outputs, `RECREATE.md`, verification in
+  10 stages (16 checks), all passing from a clean copy.
+
+**Production forecast starts from October 2026 stand-ins (owner decision, 2026-11-06).** FEWS NET had published nothing
+for October; the owner asked for the October stand-ins to be used, as in the 4 Nov checks.
+- Panel v14 (`Downloads/20261106_FEWSNET_Maize_Monthly_GapFilled_Panel_v14_OctStandins_RevisedJulAug.xlsx`) = v11's
+  options through Oct with the revised FEWS NET export. The collector file v11 used, and its October source CSV, are no
+  longer on this machine; the 10 October rows were recovered from the 4 Nov session record (every value printed there)
+  and the file rebuilt (`data/external/20261106_Kasuwa_WhiteMaize_Collector_2025-12_2026-10_v1_rebuilt.xlsx`). Against
+  v11: the 14 revised Jul/Aug prices and two Oct stand-ins whose level ratio now includes the revised months (Damaturu
+  376.41 -> 375.32, Dandume 390.12 -> 391.11); every other cell equal. October stand-ins for 8 markets (Biu 326.99,
+  Damaturu 375.32, Dandume 391.11, Giwa 376.29, Kano 373.44, Kaura Namoda 362.10, Potiskum 413.64, Saminaka 320.43);
+  none for Ibadan, Maiduguri, Mubi.
+- Monthly panel through Oct installed as production (Sep version kept as `data/*_pit_sep20261106.*`); grid and every
+  earlier cell identical, so no retrain and unchanged backtests. Import parity: Oct row = Sep world maize and freight
+  carried (FRED has no Oct), CBN Oct mean rate 1,338.49 (`..._2026-10_AugSepFobFRED_OctStandin_v1.csv`); config and the
+  serving model's metadata point to it.
+- GRU from Oct for the 8 markets (`predictions/2026-11-06_origin2026-10.csv`); Sep file kept as `..._origin2026-09.csv`.
+  Analyst: owner confirmed the Oct inputs (white = stand-ins, observed flag 0; street naira 1,377; world maize carried;
+  NBS Oct blank); installed (Sep inputs kept as `data/analyst_inputs_sep20261106/`); earlier origins' forecasts unchanged.
+- `joint_forecast.py live --gru-fallback <earlier GRU file>`: markets missing from the latest GRU file keep the earlier
+  month's forecast, flagged in `note`. Published: `outputs/joint_forecast/predictions/2026-11-06.csv` (Oct for 8
+  markets, Sep for Ibadan, Maiduguri, Mubi; Sep-only version kept as `..._origin2026-09.csv`). Backtest, production
+  checks and truncation test byte-for-byte unchanged.
+- Caution recorded: the stand-ins show an October rise (Dandume +23% on FEWS NET's Sep); joint 6-month forecasts 13-34%
+  above October for 8 markets; the analyst's model has 3 weekly quotes for October. Rerun when FEWS NET publishes Oct.
+- Recreation pack v5 (`Downloads/20261106_Augmentum_Recreation_FEWSNET-JointForecast_v5.zip`) supersedes v4.
+
+**Bias-shifted ranges (owner go-ahead, 2026-11-06). Not adopted.** The range experiments left one open problem: in
+2025-26 the ranges missed because they were off-centre, not too narrow (at 3 and 6 months every miss fell below).
+`src/range_bias_shift.py` keeps each production range's width and moves its centre to where recent misses have been
+(median miss over the last 12 or 6 months known at the origin, in place of the long-run median; point forecast
+unchanged). Variants fixed before the run: shift12, shift12_half, shift6, shift12_own. Targets Jan 2019 to Sep 2026,
+1,163 / 1,149 / 1,139 forecasts at 1 / 3 / 6 months; d75 evaluation as retrained on 6 Nov. Results in
+`outputs/range_bias_shift_20261106/` (scores.csv, by_direction.csv, shifts.csv). Interval score against production
+(negative = better; Newey-West t):
+- 2019 to Sep 2026: no variant better at any horizon. shift12 +1.2 / +3.5 / +5.1%; shift12_half -0.6 / +0.1 / -0.1%;
+  shift6 +3.0 / +3.2 / -8.5% (t -0.7 at 6 months).
+- 2025 to Sep 2026, where the problem was: shift6 -4.5 / -29.7 / -33.2% (t -1.8 / -1.9 / -1.4), 6-month 80% coverage
+  53.5% -> 66.7%.
+- 2023-24, the rise: the same shifts cost +11.7 / +23.4 / +27.2% (shift6) and +11.3 / +17.6 / +29.5% (shift12, t 1.5 /
+  2.7 / 2.0); 6-month coverage 86.0% -> 70.8-72.7%.
+- shift6 puts the point forecast outside its own 80% range in 10.4% (3 months) and 13.1% (6 months) of forecasts.
+Reading: the recent bias does not carry forward; it flips at turning points. The 6-month shift12 was +21 to +23% in
+Jan-Jun 2024, near the peak, and -32 to -37% from Sep 2025, after the fall. A shift built from past misses lags the turn
+the same way the model does, so it helps after a turn and hurts across the next one. Production ranges unchanged. The
+bias in falling markets still needs new information, not a recalibration of past misses; import volumes are the
+untried candidate (the street naira rate was tried inside the GRU on 26 Oct, three ways, and not kept).
+
+**Dandume without an upstream market (owner request, 2026-11-09). Analysis only, nothing changed.** Dandume (Katsina)
+is the root of the upstream map: Biu, Giwa, Kano, Kaura Namoda and Saminaka read its price as their upstream (tier 1)
+and every other market chains back to it (tiers 2 to 4). Its upstream channel and mask are zero at every date.
+`src/dandume_upstream.py`, outputs `outputs/dandume_upstream_20261109/` (standing.csv, upstream_value.csv,
+upstream_value_groups.csv, leadlag.csv). No retraining.
+1. Standing (production GRU as retrained 6 Nov; 15 scored markets; 1 / 3 / 6 months). All years: Dandume MAPE 9.3 /
+   16.9 / 23.3% (median market 8.0 / 16.1 / 21.6), margin over naive +9.0 / +21.4 / +16.9% (median +7.1 / +22.4 /
+   +23.3), last of 15 at 6 months. Oct 2024 on (19 forecasts per horizon): 6-month MAPE 33.0% (median 24.0), margin
+   +7.6% (median +36.6), last again. Not because Dandume is harder: from Oct 2024 its naive error is below the median
+   at 3 and 6 months (19.0 vs 22.0%, 37.3 vs 40.1%; 5th and 6th calmest of 15). All years it is somewhat more
+   volatile (naive rank 11-12 of 15). Its misses are the same shape as everyone's, larger: at 6 months, 24.3% too high
+   when the price fell (others 19.4%), 20.5% too low when it rose (others 18.8%).
+2. What upstream is worth where it exists: the 14 Oct no-upstream check against the production run of that date
+   (same panel v3 and grid; n 1,674 / 1,589 / 1,548). MAE gain from upstream, markets with upstream: all years +1.9 /
+   +3.0 / +5.4% (NW t 0.6 / 1.2 / 1.7); Oct 2024 on +4.1 / +10.9 / +19.3% (t 0.0 / 0.9 / 1.8); tier 1 at 6 months
+   Oct 2024 on +22.6% (t 2.3). Dandume's inputs are identical in both runs, so its own change is run-to-run noise: +6.3 /
+   +5.6 / +1.3% all years (t 1.7 at 1 month). Per-market differences between two runs are therefore noisy to about
+   +/-6%; only the 6-month gain stands clear of it. Reading: upstream is worth roughly 5% of MAE at 6 months over all
+   years and about a fifth in 2024-26, which is what Dandume does without.
+3. Is there a market that leads Dandume? Lead-lag screen on the production panel (each market's 1-month change at the
+   origin, added to Dandume's own; NW t). Targets to Dec 2018: no market leads Dandume at any horizon (all |t| < 1.8).
+   Dandume leads nearly every market (t 2.5 to 5.9 at 3 months; Giwa and Mubi weakest, 1.0 to 2.4). Targets 2019 on:
+   Kano (t 3.2) and Kaura Namoda (2.8) show some lead at 1 month only, both of them markets that read Dandume, and this
+   was seen in the test years, so it is not a pre-registered choice.
+Conclusion: Dandume has no upstream because it is the price leader, and the data before 2019 offer no market that
+leads it. It costs Dandume about what upstream gives others at 6 months; Dandume is the weakest market at 6 months
+in both periods although it was not the hardest to forecast after Oct 2024. Information that could stand in would
+have to be about Dandume itself and earlier than its monthly price (e.g. weekly or early-month local quotes, as the
+analyst's model uses), not another market's monthly price.
+
+**NADIH rainfall files extended to the latest HDX release; state and LGA code mapping (owner request, 2026-11-09).**
+`src/rainfall_nadih_extend.py` (new). Sources: WFP's `nga-rainfall-subnat-5ytd.csv` on HDX (modified 3 Nov 2026: final
+to 21 Sep 2026, preliminary 1-21 Oct) and OCHA COD-AB `nga_admin_boundaries.xlsx`, both fetched by script (HDX served
+them with HTTP 200 and no key; on 6 Nov it had answered scripts with 202). Copies in `data/external/hdx_20261109/`.
+- State codes: NADIH's ISO codes (worked out from alphabetical order) match OCHA's NG001-NG037 for all 37 states,
+  confirmed by values: every state value from Jan 2022 to Apr 2026 equals HDX to 0.01 mm.
+- LGA file (`rainfall_by_lga_dekadal_chirps_v1.0.csv`): 593 of 774 LGAs; HDX publishes 751 (the other 23 are too small
+  for a CHIRPS pixel), so 158 published LGAs are not in NADIH's file. 13 LGAs are split by WFP into two areas under one
+  P-code; NADIH used the pixel-weighted mean for 11 (its source_ref says so) and one area for NG022017 and NG035015
+  (adm_id 1000474 and 1000288); the script learns each rule from the history. With those rules all 184,704 values from
+  Jan 2022 to Apr 2026 equal HDX. Olamabolo (Kogi, NG023018) stops at Dec 2012 in NADIH's file although HDX has it
+  through Oct 2026.
+- Missing LGAs added (owner, same day; `--add-missing`, HDX full-history file `nga-rainfall-subnat-full.csv`, 158 MB):
+  the 158 LGAs HDX publishes that NADIH's file lacks, from Jan 2001 (293,880 rows), and Olamabolo's gap Dec 2012 to Apr
+  2026 (962 rows). The missing ones are mostly late in the alphabet within their state (e.g. Abia from Ugwunagbo on,
+  Delta from Udu on, Kano Municipal, Ado Ekiti), which looks like a cut in NADIH's processing, not a gap in the source.
+  Against the full file all 1,080,670 kept rows of NADIH's v1.0 equal HDX (0 mismatches, 2001 on). Output
+  `20261109_NADIH-HDX_Rainfall_LGA_Dekadal_2001-01_2026-10_v2.csv`: 751 LGAs x 930 dekads x 2 measures (1,396,860
+  rows), P-code order as the input; mapping v2 adds in_extended_lga_file. The 23 LGAs still absent have no CHIRPS pixel
+  in WFP's data. v1 of the LGA file and mapping superseded the same day.
+- Extension: both files replaced from 1 May 2026 (v1.0 and v1.2 held May as preliminary; v1.2's May and 1 Jun
+  rainfall came from an earlier download and differed from HDX final by up to 68 mm) and run to 21 Oct 2026, the three
+  October dekads preliminary. LGA: 1,080,670 rows kept, 3,552 replaced, 21,348 added. State: 67,488 kept, 259 replaced,
+  1,332 added (68,820 rows). Outputs in Downloads (LGA file and mapping now v2, below): `..._LGA_Dekadal_..._v1.csv`,
+  `20261109_NADIH-HDX_Rainfall_State_Dekadal_2001-01_2026-10_v1.xlsx`,
+  `20261109_OCHA-HDX_Mapping_Nigeria_StatesLGAs_Pcodes_v1.xlsx`, `20261109_NADIH-HDX_Rainfall_Extension_v1.log.json`.
+- The GRU's rainfall is unaffected: it uses final dekads only, already through 21 Sep 2026 since the 6 Nov refresh.
+
+**October 2026 forecasts against the October stand-ins (owner request, 2026-11-09). Provisional.** FEWS NET had no
+October price at 13:37 (monthly API 0 records; weekly series end 30 Sep). `src/score_oct2026.py`,
+`outputs/oct2026_score_20261109/` (rows.csv, summary.csv). Forecasts with target Oct 2026 as the production joint
+forecast would have issued them: Sep -> Oct (published 6 Nov), Jul -> Oct (cut-2026-06-01 checkpoint, July panel),
+Apr -> Oct (GRU cut 2026-05-01); actuals = panel v14 stand-ins, 8 markets (AFEX for Dandume, Kano, Saminaka, Giwa,
+Kaura Namoda; 2026 collector file for Potiskum, Biu, Damaturu). Joint MAPE / naive MAPE / bias / inside 80%:
+- 1 month: 9.5% / 8.0% / -9.1% / 6 of 8 (backtest joint 6.5% all years, 6.7% Oct 2024-Aug 2026). Analyst alone 7.7%,
+  GRU alone 12.7%. All 8 stand-ins rose from Sep; the joint called a rise for 1.
+- 3 months: 22.3% / 13.5% / -22.3% / 5 of 8 (backtest 14.7% / 16.0%); the 3 misses are above the range.
+- 6 months: 23.7% / 22.6% / -23.7% / 8 of 8 (backtest 18.2% / 24.9%); 7 of 8 rose from Apr, Kano fell.
+Re-levelled by how far each market's September stand-in sat from FEWS NET's September (ratios 0.92-1.02): 7.3% / 20.0%
+/ 21.5%, same picture. Every horizon under-forecasts: the models expected the usual harvest fall (FEWS NET Aug -> Oct
+-16% to -37% in most years), the stand-ins show prices rising. Three stand-ins are AFEX old-crop quotes (Dandume,
+Giwa, Saminaka) in a harvest month, when FEWS NET may record new crop, so the stick may sit high exactly here. No
+verdict until FEWS NET publishes October; then rerun with its values.
+
+**2-month horizon, GRU only (owner workplan, 2026-11-09). A check; production unchanged.** Owner: GRU-only first, the
+analyst's model (1 / 3 / 6 months only, vendor code) to be asked for 2 months later. Horizons 1 / 3 / 6 untouched.
+- Grid: `src/build_monthly_gapfilled.py --horizons 1 2 3 6` on panel v14 -> `data/monthly_grid_gapfilled_pit_h2_20261109.parquet`
+  (panel identical to production; 1 / 3 / 6 rows identical; 1,708 two-month pairs). July vintage the same way on v3 cut
+  at Jul (`..._v3_upto202607_h2`, panel identical to the one used for the 4 Nov reruns).
+- Patterns (`src/patterns_2month.py`, `outputs/h2_20261109/patterns/`, FEWS NET observed only): median 2-month move Jul ->
+  Sep -2.7% (56% of cases fall), Aug -> Oct -13.1% (72%), Apr -> Jun +13.7%. Do-nothing MAPE 8.6 / 14.2 / 18.3 / 24.6% at
+  1 / 2 / 3 / 6 months, all years.
+- Backtest (`configs/_checks/build3_monthly_parity_h2_20261109.yaml`, horizons [1, 2, 3, 6], `--require-horizons 2`, 44
+  cuts, `outputs/h2_20261109/backtest/`; scored by `src/score_h2_gru.py` -> `h2_backtest.csv`): GRU MAPE 12.6% vs naive
+  14.3%, margin +16.6% all years (1 month +8.2, 3 months +23.2), +22.1% in 2019-24, -2.7% Oct 2024-Sep 2026 (bias
+  +7.7%), -6.4% Jan-Sep 2026. In line with the other horizons: helps over all years, about level with or behind naive since
+  Oct 2024.
+- Jul -> Sep 2026, point in time (`configs/_checks/build3_monthly_parity_h2_july2026.yaml`, `--cuts 2015-09-01
+  --serving-cut 2026-06-01`, 1,329 training windows; forecast from the July panel; 80% range from 1,626 past 2-month
+  misses): 9 FEWS NET markets, MAPE 5.8% / MAE 20.9 NGN/kg, naive 3.5% / 12.1, bias -5.5%, direction 4 of 9, 9 of 9 inside
+  the 80% range (Giwa and Saminaka stand-ins also inside). Same markets, GRU's other forecasts of Sep: 1 month from Aug
+  5.8% (naive 4.4%), 3 months from Jun 11.1% (naive 3.0%), 6 months from Mar 10.2% (naive 18.6%). The GRU expected the
+  seasonal Jul -> Sep fall; September stayed near July (naive 3.5%), so do-nothing won at 1, 2 and 3 months.
+- Jun -> Aug 2026, point in time (owner, same day): the same cut-2026-06-01 two-month model (training data through May is
+  identical in the June- and July-vintage panels) forecast from the June panel (`outputs/h2_20261109/june2026_origin/`,
+  `jun_aug_rows.csv`, `jun_aug_summary.csv`). Against FEWS NET's revised Aug, 9 markets: MAPE 4.6% / MAE 15.7 NGN/kg, naive
+  4.8%, bias -0.5%, 9 of 9 inside the 80% range, direction 6 of 9. Same markets, backtest forecasts of Aug (today's data):
+  1 month 5.6% (naive 4.6%), 2 months 4.6%, 3 months 8.2%, 6 months 7.0% (naive 18.3%). Largest misses Mubi +11.5% and
+  Dandume -8.0% (Dandume's Aug was revised 310.5 -> 330.5 after the forecast).
+- Jun -> Jul 2026, 1 month, GRU (owner, same day): the production checkpoint of cut 2026-06-01 from the June panel
+  (`outputs/proxy_20261104/gru_serving_origin_202606_v3/`), pooled 80% range from 1,656 past 1-month misses; rows in
+  `outputs/h2_20261109/jun_jul_h1_rows.csv`. Against FEWS NET's revised Jul, 9 markets: MAPE 3.6% / MAE 12.2 NGN/kg, naive
+  4.4%, bias +1.2%, 9 of 9 inside, direction 8 of 9 (first-published Jul: 3.7%, naive 4.5%).
+
+**Release lag: direct longer horizons vs recursive (owner request, 2026-11-09). A check, GRU only; production unchanged.**
+Setting: FEWS NET's month o is not out on the forecast date, so the latest real price is o-1; targets stay o+1, o+3, o+6.
+- Direct: one model per longer horizon from o-1: 2, 4, 7 months (production config + that horizon: heads [1,2,3,6],
+  [1,3,4,6], [1,3,6,7]; `configs/_checks/build3_monthly_parity_h{2,4,7}_20261109.yaml`; grid
+  `data/monthly_grid_gapfilled_pit_h123467_20261109.parquet`, its 1/2/3/6 rows identical to the earlier grids).
+- Recursive: the production 1 / 3 / 6-month models with month o's price, and each market's upstream price, filled by our
+  1-month forecast of o made from o-1 (`src/run.py --recursive-nowcast`, new; training unchanged; checked: feeding the
+  true price reproduces the normal forecasts exactly, 357 of 357). 8.5% of recursive forecasts had no forecast for the
+  upstream market (21% since Oct 2024), so their upstream input was masked.
+- On time (reference): same models, month o's real price. Outputs `outputs/releaselag_20261109/`, scored by
+  `src/score_releaselag.py` (releaselag_summary.csv): same target month, market and k for all three.
+MAPE direct / recursive / on time / do-nothing from o-1, all years (n 1,628 / 1,593 / 1,540):
+- target o+1: 12.5 / 12.7 / 8.2 / 14.1 (direct vs recursive t 0.2)
+- target o+3: 19.3 / 18.2 / 16.0 / 20.6 (t 0.7, recursive ahead)
+- target o+6: 26.3 / 24.6 / 22.0 / 26.5 (t 1.0, recursive ahead)
+Oct 2024-Sep 2026: o+1 13.1 / 13.3 (naive 12.8); o+3 19.3 / 20.9 (t 1.5, direct ahead); o+6 30.6 / 30.8 (naive 45.5).
+Jan-Sep 2026 (65-81 pairs, few target months, so the t-values are fragile): o+3 direct 12.1 vs 15.9 (t 5.3); o+6
+recursive 26.2 vs 28.1 (t 2.7). Reading: over all years the two are equivalent (|t| <= 1); a one-month release delay
+costs about 4 points of MAPE at o+1 and 2-3 points at o+3 and o+6 whichever is used. The recursive route needs no new
+models (only the existing 1 / 3 / 6-month ones and the 1-month forecast), the direct route three more.
+
+**FEWS NET release timing corrected (2026-11-11).** October 2026 is out: FEWS NET monthly white maize for 9 markets
+(Biu 302.10, Damaturu 328.50, Dandume 345.50, Ibadan 457.50, Kano 427.50, Kaura Namoda 379.65, Maiduguri 370.00, Mubi
+326.50, Potiskum 346.75 NGN/kg) and four weekly quotes per market, all visible since 10 Nov 08:21 UTC
+(`collection_status_changed`), although `status_changed` says 2 Nov and the weekly rows were created 12 Oct to 2 Nov.
+Our per-month checks on 6 and 9 Nov returned no October rows; the 21 and 30 Oct weekly pulls held no September weeks
+although they were created by 4 Oct. Conclusion: rows become public when the month's collection is published; `created`
+and `status_changed` are FEWS NET's entry dates. This overturns (a) `docs/PUBLICATION_LAGS.md`'s "public 1 to 5 days after
+month end" and its 71% / 90% by-the-15th shares, (b) the 4 Nov weekly-feeder finding that weekly quotes are public about
+4 days after each week, so mid-month provisional runs from the weekly feed are not possible, and (c) the 4 Nov
+"correction" that Sep monthly had been published on 4 Oct: Sep was published on 3 Nov, so the 12 Oct forecast correctly
+started from Aug. Upper bounds on first release from `collection_status_changed` (it moves on later edits, e.g. Jul and Aug
+2026 carry 6 Oct, the day of their in-place revisions, though both were in our 2 Oct pull): Dec 2025 to Oct 2026 22, 51,
+30, 34, 41, 37, 7, <=67, <=36, 34, 10 days after month end. Evidence `outputs/fewsnet_release_timing_20261111/`;
+PUBLICATION_LAGS.md carries a correction note. Not yet done: rescoring and the forecast rerun with October's FEWS NET
+values; the backtest's "known by the 15th" design is optimistic by these dates (the release-lag check of 9 Nov measures the
+cost of one month's delay).
+
+**Production forecast rerun from FEWS NET's October 2026 prices (owner go-ahead, 2026-11-11 / 12).** FEWS NET published
+October on 10 Nov. Panel v15 (`Downloads/20261111_FEWSNET_Maize_Monthly_GapFilled_Panel_v15_OctFEWSNET.xlsx`, v14's
+options plus `--fews-monthly-extra data/external/20261111_FEWSNET_API_Nigeria_WhiteWholesale_Monthly_2026-09_2026-10_v1.csv`)
+differs from v14 only in October: 9 FEWS NET values replace the stand-ins or blanks (Biu 302.10, Damaturu 328.50,
+Dandume 345.50, Ibadan 457.50, Kano 427.50, Kaura Namoda 379.65, Maiduguri 370.00, Mubi 326.50, Potiskum 346.75); Giwa
+and Saminaka keep their stand-ins (376.29, 320.43). Installed as production (stand-in version kept as
+`data/*_pit_octstandins20261111.*`); the grid gains 9 rows per horizon, every earlier row identical, so no retrain.
+- GRU from October, 11 markets: `outputs/production_monthly_parity_serving/predictions/2026-11-11.csv`.
+- Analyst: owner confirmed the October inputs on 12 Nov (white: FEWS NET observed for 9 markets, stand-ins flagged
+  estimated for Giwa and Saminaka; yellow 5 and sorghum 8 markets from FEWS NET's October release; 36 weekly quotes;
+  street naira 1,377; world maize carried from Sep; NBS Oct blank). FEWS NET also added 5 Kano yellow weekly quotes for
+  Sep, which move his Sep-origin forecasts by 0.1-1.1%; the 6 Nov forecast stays as published. Installed (previous inputs
+  kept as `data/analyst_inputs_octstandins20261111/`, forecasts as `outputs/joint_forecast/analyst_forecasts_octstandins20261111.csv`).
+- Published: `outputs/joint_forecast/predictions/2026-11-11.csv`, 11 markets x 1 / 3 / 6 months, no fallback, origin gap
+  0 at every market. Jan 2027 (3 months), NGN/kg: Biu 329.8, Damaturu 375.3, Dandume 373.5, Giwa 384.3, Ibadan 504.2,
+  Kano 457.8, Kaura Namoda 409.8, Maiduguri 397.3, Mubi 353.1, Potiskum 395.8, Saminaka 346.7; mean 393.4 (Oct mean
+  361.9). Nov 2026 mean 371.3; Apr 2027 mean 446.5.
+- Joint backtest and production checks rerun: byte-for-byte unchanged (their targets end before October).
+- Owner's own full FEWS NET pull (`Downloads/20261111_FEWSNET_Maize_Wholesale_Retail_UploadTemplate_v1.xlsx`) checked
+  against panel v15, white wholesale monthly: 2,314 equal, 18 differ by 0.01 NGN/kg (rounding of half-kobo values, e.g.
+  Kano Sep 2018 9,947.5 per 100 kg), 9 panel cells absent from the pull (Aug 2025, recovered from value_one_year_ago),
+  0 revisions (`outputs/upload_check_20261111/`).
+- Recreation pack v6 built around this forecast (supersedes v5).
+
+**FEWS NET early access tested (2026-11-11).** The FDW API returns only published collections without a login. With the
+owner's free FDW account (`src/fewsnet_auth_compare.py`, login kept in memory only; `outputs/fewsnet_auth_compare_20261111*`)
+the results equal the public ones: Nigeria Sep and Oct identical, and for KE, ET, SO, MW, ZW, YE, HT (Sep public, Oct not)
+0 October rows at every collection status. FEWS NET's help pages list usage policies (Public, Restricted, FEWS NET Only,
+Early Warning Analysis Only) and per-document grants through a Help Desk request; no paid or partner tier, and nothing
+on unpublished collections. Their approval chain (reviewer, regional, Home Office, then publish) has no stated timetable.
+Decisive recheck on Nigeria between about 3 and 9 Dec 2026.
+
+**Seasonal index (analysis only, 2026-11-11).** `src/seasonal_index.py` -> `outputs/seasonal_index_20261111/`: ratio to
+a centred 12-month moving average, FEWS NET observed prices, 15 markets 2012-2026. Low in Dec (89.6), peak in Aug (113.6);
+the index from years to Oct 2024 differs from all years by at most 0.6 points. Last two years, 9 FEWS NET markets: 2024/25
+fell in every phase (lean season -4.8% against +14.5% normal); 2025/26 harvest fell twice the normal amount, then close
+to the normal shape; Sep-Oct 2026 rose (+1.7% each month) where prices normally fall 18%, every market 11-33 points above
+its own normal. Not point-in-time, so not a model input (D-59).
+
+**Experiments with the new FEWS NET weekly pull and AFEX (owner: "free rein", 2026-11-13). Analysis only; nothing
+adopted.** `src/weekly_afex_experiments.py` -> `outputs/weekly_afex_20261113/` (e1-e11). Inputs: the owner's full FEWS NET
+pull of 11 Nov (weekly long CSV), AFEX weekly v4 (observed, to 4 Nov 2026), AFEX market-data API daily maize (MAZ, Jun
+2023 to 11 Nov 2026; what the price is and its unit not yet confirmed by AFEX, internal only).
+- Data: the pull's weekly white wholesale equals the old training panel on all 8,662 shared rows (the 233 old rows
+  missing are the old proxies). FEWS NET's monthly value is exactly the mean of the month's weekly quotes (2,332 of
+  2,332). 2025 is thin: one quote a month Apr-Sep 2025 and none in Oct-Nov 2024, Feb-Mar 2025, Aug and Oct 2025; full
+  weekly coverage (4-5 a month, 9 markets) from Dec 2025.
+- Last week vs monthly mean (e10): as a do-nothing forecast of next month, the month's last weekly quote beats the
+  monthly mean by 20% MAE (1,849 market-months 2015-2026; 19% in 2015-19, 21% in 2020-Sep 24, 11% Dec 2025-Oct 2026);
+  little at 3 and 6 months (5%, 2%). On the production joint backtest, adjusting the joint forecast by the last week's
+  distance from the mean (weight fitted on earlier targets, about 0.35 / 0.50 / 0.47) gains 3.7% at 1 month, 0.7% and
+  1.0% at 3 and 6 (t 1.2, 0.4, 0.7): the joint forecast already carries most of it. Not adopted. October 2026's last
+  week sits far from the mean at Dandume (433 vs 345.5, +25%), Kano (+10%) and Biu (-10.5%).
+- AFEX vs FEWS NET (e2): same-market pairs agree on monthly direction 79-86% (Dandume, Saminaka, Giwa), Kano/Dawanau 61%;
+  AFEX is about 4-6% above FEWS NET at Dandume and Saminaka, 8% below at Dawanau; no lead either way (best weekly
+  shift 0 to 1 week). AFEX is noisier (median weekly move 3.8% vs 2.6%).
+- Nowcasting FEWS NET's unpublished month from AFEX (e3): FEWS NET m-1 x the median AFEX change m-1 -> m cut the MAPE from
+  9.4% to 6.3% over May 2021-Sep 2024 (650 market-months), but not since Oct 2024 (7.2% vs 5.6%; AFEX down to 25-34
+  markets and few reporting two months running). The API daily index does not lead FEWS NET (monthly changes correlate
+  0.51 same month, 0.54 with the API one month later) and nowcasts barely better than naive (9.7% vs 10.2%).
+- Seasonal benchmarks (e5, e7, e8): a point-in-time seasonal naive beats naive in 2020-24 (weekly 13 / 26 weeks +20% /
+  +17%) but loses in 2015-19 and, monthly, in Oct 2024-Aug 2026; the production joint forecast beats it in every period
+  and averaging the two makes the joint worse. The old weekly GRU (D-68) beats naive in 2020-24 (+17 / +37 / +35% at
+  4 / 13 / 26 weeks) and loses in 2015-19 (-6 / -11 / -17%) on the same pairs.
+- Old out-of-sample runs (D-70 to D-73) rescored against the FEWS NET weekly price of the target week (72-90 forecasts):
+  still worse than naive at 4 and 13 weeks in every variant (-9% to -21%); at 26 weeks direction balance +16%, quarterly
+  retrain +9%, others about 0.
+- AFEX on its own (e4, e9): no week-to-week momentum (4-week change vs next 4 weeks, corr 0.03); partial reversal over a
+  quarter (corr -0.45 at 13 weeks, 2021-24). Seasonal low in Oct (84.7) where FEWS NET's is in Dec; post-harvest fall from
+  peak 34-46% in 2021, 2023-2025, 14% in 2022, and in 2026 no fall: the AFEX median rose Sep 325 -> Oct 367 -> first
+  week of Nov 401, the API index Oct to 1-11 Nov +15%. Yellow wholesale's monthly change predicts white wholesale's next
+  month (coefficient 0.14, t 2.7) beyond white's own; retail does not.
+
+**Weekly exit signal inside the GRU (owner request, 2026-11-13). Significant gain at 1 month; worse at 3 and 6 months
+since Oct 2024. Not adopted (owner's call).** Feature: log(last weekly FEWS NET quote / monthly mean) per market-month
+(`src/build_weekly_exit.py`, 2,128 market-months with at least 3 weekly quotes; published with the monthly value, so known
+at the forecast date), added through `features.nowcast_path` (value + mask); variant: mean of the last two weeks.
+Configs `configs/_checks/build3_monthly_parity_weeklyexit_{last,last2}.yaml`; runs `outputs/weeklyexit_20261113/`
+(production rerun today identical to the shipped d75 backtest, so retraining noise is 0 here); scored on the same
+forecasts by `src/score_weekly_exit.py` (gru_scores.csv, joint_scores.csv). Variant "last", vs naive (DM p vs production):
+- GRU 1 month: all years +8.2 -> +18.2% (p<.001), 2019-24 +15.0 -> +27.3% (p<.001), Oct 2024-Oct 2026 -17.7 -> -13.5% (p .03).
+- GRU 3 months: all years +23.2 -> +24.1% (p .20); 2019-24 +30.2 -> +32.9% (p<.001); Oct 2024-Oct 2026 +19.5 -> +11.9% (worse, p .005).
+- GRU 6 months: all years 23.9 -> 23.8%; 2019-24 +28.8 -> +30.1% (p .006); Oct 2024-Oct 2026 +35.0 -> +28.4% (worse, p .001).
+- Joint 1 month: all years +24.7 -> +28.0% (MAPE 6.45 -> 6.21, p<.001); 2019-24 +28.4 -> +32.3% (p<.001); Oct 2024-Oct 2026
+  +6.2 -> +7.4% (p .22, and now significant against naive, p .04).
+- Joint 3 / 6 months: all years unchanged (p .28 / .67); Oct 2024-Oct 2026 worse (+28.1 -> +23.1%, p<.001; +35.7 -> +33.3%,
+  p .008), with a larger upward bias (8.4 -> 10.0%, 18.8 -> 20.6%).
+Reading: the end-of-month price is real information for next month; at 3 and 6 months the network turns it into extra
+momentum, which cost it in the 2024-26 turns. A 1-month-only use (variant model at h=1, production at 3 and 6) keeps the
+gain without the loss.
+
+**Weekly GRU on real weekly prices, and a weekly joint forecast (owner request, 2026-11-18). Not recommended; monthly
+joint stays production.** `src/build_oos_realweekly.py` builds `data/panel_weekly_oos2026_realweekly.parquet` and
+`data/oos_grid_realweekly.parquet`: FEWS NET's weekly quotes (owner's pull of 11 Nov) as inputs and targets from
+2024-09-25 (101 quotes FEWS NET dates at month end in 2025 moved to their panel Wednesday); targets usable for training
+from the 15th of the next month; origins = each market's last quoted week of each month, Sep 2024-Sep 2026 (21 origins,
+129 / 105 / 96 scorable forecasts at 4 / 13 / 26 weeks, 9 markets). Configs `configs/_checks/build3_weekly_realweekly{,
+_balance}_20261118.yaml` (D-70 / D-73 configs, price_interp_limit_weeks 15 for the 22 Jan-30 Apr 2025 gap), quarterly cuts
+2024-09-25 to 2026-09-23; runs `outputs/weekly_realweekly_20261118/`. Vs naive: quarterly -47.2 / -0.6 / +3.8% (4-week
+p<.001), direction-balanced -42.7 / -2.2 / +10.6%. Weekly joint (`src/score_weekly_joint.py`: weekly price x geometric
+mean of the weekly GRU change and the analyst's latest monthly change, 4w<->1m, 13w<->3m, 26w<->6m): 2017-24 on the D-68
+backtest +1.8 / +19.2 / +23.1% against the GRU's +13.3 / +31.4 / +29.4% (worse even when his forecast is under 2 weeks
+old); 2024-26 -13.6 / +9.5 / +22.1% against -47.2 / -0.6 / +3.8% (better). Neither beats the monthly joint on Oct 2024-Oct
+2026 (+6.2 / +28.1 / +35.7%, monthly targets). One-pager: `Downloads/20261118_Augmentum_OnePager_FEWSNET-WeeklyJointForecast_v1.docx`.
+
+**Driver weights of the joint forecast, rough platform view (owner request, 2026-11-23).** `src/driver_weights.py` ->
+`outputs/driver_weights_20261123/`: GRU pushes from the integrated-gradients attribution (today's serving model on past
+months); analyst pushes = his re-learned weights x clipped signal values, his 3- and 6-month regime switch split the same
+way (0.25 feature model + 0.25 inflation/seasonal + 0.5 import window when open); joint = pushes mixed by the approved
+weights (0.75 / 0.5 / 0.25 analyst). Relevance = mean absolute push as a share of all drivers' (starting drift left out),
+1,527-1,598 forecasts per horizon, origins Jan 2017 to Aug 2026. Joint, 1 month: weekly in-month signals 43%, recent price
+path 18%, import cost gap 8%, exchange rate 7%, time of year 7%, producing areas 7%; 3 months: time of year 25%, exchange
+rate 15%, producing areas 15%, import gap 13%; 6 months: time of year 20%, import gap 16%, producing areas 15%, exchange
+rate 14%, rainfall and greenness 13%, year-earlier prices 12%. Analyst half at 1 month: weekly signals 61%. Interactive
+draft: claude.ai artifact "Joint Forecast Drivers" (data files from `src/driver_weights_export.py`).
+
+### Driver view for sharing, joint forecast only (2026-11-23)
+
+Owner request: a short blurb per driver, the joint view only (no GRU or analyst breakdown), a 12-month chart of each
+driver at a sample location, as one HTML file to show others. `src/gru_attribution.py` rerun on panel v15
+(`outputs/gru_attribution_20261123/`, 1,663 forecasts, now to the October 2026 origin; the 26 Oct 2026 run in
+`outputs/gru_attribution/` is left as it was); `src/driver_weights.py` gained `--gru` and was rerun into
+`outputs/driver_view_20261123/` (1,620 / 1,591 / 1,549 joint forecasts at 1 / 3 / 6 months, Jan 2017 to Oct 2026).
+Shares moved by under 1 point from the August cut (weekly in-month signals 43.2% of the 1-month joint forecast).
+`src/driver_view_data.py` builds `view_data.json` (11 markets with all 12 origins Nov 2025 to Oct 2026; Aba, Gombe,
+Gujungu, Gwandu and Lagos lack some months); `src/driver_view_page.py` embeds it in `template.html`, giving
+`20261123_Augmentum_Dashboard_FEWSNET-JointForecastDrivers_v1.html` (no data files; fonts from Google Fonts with
+Georgia/system fallbacks offline). Weights 0.75 / 0.5 / 0.25 analyst as approved for the scorecards; the published
+11 Nov forecast used 0.5 at every horizon, so pushes here do not add up to that file's changes at 1 and 6 months.
+Uncertain: the 2025 weekly-signal share (18% vs 42-53% in other years) reflects the sparse 2025 weekly quotes, not a
+change in the market.
+
+### Driver view v2: weights per forecast run, with context (2026-11-23)
+
+Owner request: each monthly run gets its own driver weights (as the analyst's model re-weights monthly), shown for the
+November 2026 forecast, and each driver's text explains what the data showed and why the driver counts for more or less
+than usual. `src/driver_weights.py` gained `--weights`; rerun with 0.5,0.5,0.5 (production D-78, not the scorecard
+0.75/0.5/0.25) into `outputs/driver_view_20261123/prod/` so the November run adds up to the published file: summed
+joint pushes plus drift match `outputs/joint_forecast/predictions/2026-11-11.csv` within 1 point on all 33 rows (largest
+gap Potiskum 6 months, 0.94 points; the GRU is attributed on the mean of 7 seeds, production takes the median), and the
+page puts that gap into the starting drift. `src/driver_run_view.py` builds the page from `template_v2.html`: 12 runs
+(forecasts issued Dec 2025 to Nov 2026), 11 markets plus their average, 1 / 3 / 6 months. Weight in a run = |push| /
+sum of |push| (markets averaged first for "all markets"); "usual" = the same over every run since Jan 2017. Texts are
+generated from panel v15 prices and supplying-market prices, rainfall and NDVI, the weekly quotes in
+`data/analyst_inputs`, the production parity file (naira rate, import cost) and the 2026-11-11 seasonal index; a reason
+is only given when the data support it, otherwise the text gives the push against its typical size. Where the models'
+push runs against the plain reading of the data (Kano: local maize 9% above import cost yet the import-gap push is
+positive), the text says so rather than explaining it. Runs before November 2026 are today's models applied to those
+months, not what was issued. Output `20261123_Augmentum_Dashboard_FEWSNET-JointForecastDrivers_v2.html` (1.7 MB, all
+texts embedded).
+
+### Driver view v3: white page, plain English, model split per driver (2026-11-23)
+
+Owner request: white design and simpler words. `src/driver_run_view_v3.py` (reuses v2's data loading) with
+`template_v3.html`: light theme only (dark-mode tokens removed, `color-scheme: light`), drivers renamed (Season, Recent
+price trend, Weekly prices, Price a year ago, Naira exchange rate, Cost of imported maize, Prices in farming areas, Rain
+and crop health, Other), a four-point key at the top and a six-step worked example of the arithmetic at the foot. Each
+card now shows where the effect comes from: GRU part 0.5 x |GRU effect| against analyst part 0.5 x |analyst effect|
+(Kano, November, 1 month: weekly prices 100% analyst; season 96% GRU; cost of imported maize 41% GRU; all drivers 38%
+GRU), and flags drivers that only one model uses or where the two disagree. "Cost of imported maize" now describes the
+analyst's actual signal, the national average white price (his NATW, about 359 NGN/kg in Oct 2026) against import cost at
+the street rate (his IPP0, about 402 NGN/kg), 10.6% below, duty-free (GAP_FREE); v2 compared each market's own price with
+the official-rate parity, which neither half uses for this driver. The worked example's Kano figures are fixed text for
+the November run. Same numbers as v2 otherwise.
+
+### One-pager on maize price drivers, fundamentals only (2026-11-26)
+
+Owner request after feedback from management: one page, average view only, no figures. Six market fundamentals
+(production, supply, cost of farming, demand, farmers holding stock, uncertainty), each with a direction label and a
+source, plus the three model drivers with the largest share averaged over 1, 3 and 6 months for the November 2026 run
+(all 11 markets): cost of imported maize (up; 18 / 22 / 28% share), naira exchange rate (down; 8 / 23 / 14%), prices
+in farming areas (up; 4 / 27 / 9%), with the same direction at every horizon. The joint forecast rises at every
+horizon in every market (published 2026-11-11: +0.2 to +4.8% at 1 month, +16 to +32% at 6). Fact check (web, 26 Nov
+2026): AFEX 2026 Wet Season report projects maize down about 14% (about 1.5 Mt) and USDA FAS about 5% (10.9 Mt), but
+NAERLS projects 11.67 Mt with yields up, so the page says surveys disagree; "record low" was not confirmed and is not
+used. Fewer farmers planting because of fertiliser costs: reported (AFEX, Daily Trust and Voice of Nigeria for 2025),
+with no national planted-area data. Demand: USDA FAS expects feed-miller demand flat, so "steady", not "growing".
+Holding stock: traders cited by Nairametrics (1 Nov 2026) held back supply in October; late-November reports show new
+harvest easing some markets. Government plans to release fertiliser and stored grain (Nov 2026). The granular driver
+pages (v1 to v3) stay in-house.
+
+**D-81: pack v7, two model changes adopted (2026-11-17).** Adoption rule: better over all years and in 2019-24 on the
+pack's scorer (`joint_forecast.py evaluate`, shared forecasts Jan 2017 to Sep 2026 targets).
+1. Inflation Adjusted, 1 and 3 months: seasonal index measured against a centred 13-month moving average instead of the
+   calendar-year mean (`SI_MODE='ma13'` in `vendor/analyst_v4/v2_models.py`). The calendar-year mean leaves the trend
+   within a year in the index, which in shock years (2016, 2020, 2023-24) passes the year's rise or fall into the
+   "seasonal" pattern. Each vintage uses months to June of its year only (the centred average needs 6 months after);
+   months not yet covered fall back to his method. Not used at 6 months (worse there).
+2. Inflation Adjusted, 6 months: previous-harvest-fall signal `n_lspf` (national white log price at its low after last
+   year's harvest, Oct to Jan, minus last year's lean-season high, Jun to Sep), for forecasts made Feb to Jul; 0 otherwise.
+   Tested at 3 months: no gain.
+3. GRU, 3 and 6 months: geometric mean of three GRUs differing only in lookback (6, 9, 12 months;
+   `configs/..._parity_lb9.yaml`, `_lb12.yaml`, `src/gru_lookback_ensemble.py`). 1 month stays lookback 6 (every other
+   lookback is worse there). Lookbacks 3 and 12 alone, and 3+6+9+12, also tested; 6+9+12 was the best balance.
+Joint forecast formula unchanged. His model with neither change: `src/analyst_forecast.py --model v6`.
+
+| Joint forecast, error / direction right | 1 month | 3 months | 6 months |
+|---|---|---|---|
+| Pack v6 | 6.45% / 71.8% | 14.65% / 73.9% | 18.13% / 72.3% |
+| Seasonal index + harvest fall only | 6.44% / 71.8% | 14.43% / 74.9% | 17.85% / 73.5% |
+| GRU ensemble only | 6.45% / 71.8% | 14.52% / 75.3% | 17.85% / 72.2% |
+| **Pack v7 (both)** | **6.44% / 71.8%** | **14.27% / 76.1%** | **17.60% / 73.6%** |
+
+By period, pack v7: 2019-24 error 6.56 / 13.95 / 16.37%; Oct 2024 to Aug 2026 6.69 / 15.69 / 23.78%. The GRU ensemble
+is slightly worse than the single GRU since Oct 2024 (3 months 15.42 -> 15.69%, 6 months 23.48 -> 23.78%): watch it.
+80% range coverage, all years: 82.1 / 82.3 / 83.1% (v6 81.8 / 81.9 / 83.0); 6 months Oct 2024 on still 56.6%.
+D-45 unchanged (passes all years at every horizon; 1 month Oct 2024 on still not significant).
+Look-ahead truncation test of both analyst runs at 8 origins: max relative difference 4e-16.
+Cost: two extra GRU training runs per quarterly retrain (backtests at 3 and 6 months plus a serving model each);
+two extra `predict.py` calls a month.
+Live forecast from October 2026 against pack v6's (11 Nov): 1 month mean 370.9 vs 371.3; 3 months 393.7 vs 393.4
+(-1.5% to +2.5% by market); 6 months 459.1 vs 446.5 (+1.4% to +4.0%, mostly the harvest-fall signal).
+Tested and not adopted (analysis, 13-17 Nov): real-price reversion gap, median / trimmed / shock-excluded seasonal
+index, rolling and distribution features, market 36-month gap, rise-so-far signal, regression settings, stretching
+forecasts (always or volatility-gated), training on FEWS NET-observed outcomes only, south premium, farmgate signals,
+outlier cleaning, retail prices, short-window price-level gaps, national production (AFEX/USDA), naira change and
+import-parity gap as forecast corrections.
+
+**D-82: pack v8, three signals added to the analyst model (2026-11-18).** Same adoption rule as D-81. All three enter
+the national part of his feature model, in both of its runs (src/analyst_forecast.py MODELS["v8"]).
+1. Fertiliser cost at planting `n_fert`, forecasts made Jan-Jun, every horizon: ln(national retail price of a 50 kg bag,
+   year y-1 average of NPK 15-15-15 and urea; AfricaFertilizer via NADIH, annual) minus ln(national white maize, Apr-Jun
+   of y-1), minus its mean over earlier years (>= 3). Expensive fertiliser relative to maize at planting -> less applied ->
+   smaller harvest -> stronger lean season. 2010-25: correlation 0.87 with the next lean-season rise; effect holds with the
+   maize price held fixed (fertiliser t = 3.7). Urea alone and NPK alone each give most of the gain; Jan-Jun is the
+   window that lands in the lean season (Jan-Sep or Feb-Aug lose the gain).
+2. Farmer holding `n_hold`, forecasts made Oct-Jan, every horizon: last lean-season rise (national white ln price,
+   Jul-Sep high minus May) vs the same calendar month of earlier years. A big run-up -> farmers hold the new harvest ->
+   shallower post-harvest fall. Alone: -0.04 / -0.10 / -0.07 points (below the bar); adds to fertiliser.
+3. Land-border closure flag `n_border`, 6 months only: 1 while Nigeria's land borders (Aug 2019 - Dec 2020) or the Niger
+   border (Aug 2023 - Mar 2024) are closed (data/external/20261118_LandBorderClosures_v1.csv, maintained by hand).
+   Joint 6-month forecasts in those months were 18-20% too low. One flag for both episodes lets 2023-24 learn from
+   2019-20; separate flags gave nothing. No effect at 1 and 3 months.
+
+| Joint forecast, error / direction right | 1 month | 3 months | 6 months |
+|---|---|---|---|
+| Pack v7 | 6.44% / 71.8% | 14.27% / 76.1% | 17.60% / 73.6% |
+| + fertiliser | 6.43% / 72.1% | 13.83% / 77.7% | 17.31% / 74.0% |
+| + fertiliser + holding | 6.40% / 72.5% | 13.70% / 77.6% | 17.26% / 74.0% |
+| **Pack v8 (all three)** | **6.40% / 72.5%** | **13.70% / 77.6%** | **17.13% / 73.9%** |
+
+Pack v8 by period (error): 2019-24 6.44 / 13.26 / 15.92%; Oct 2024 to Aug 2026 6.67 / 15.10 / 23.05%. D-45 unchanged.
+80% range coverage all years 82.8 / 82.9 / 83.3%. Truncation test of both runs at 8 origins: max relative difference 4e-16.
+Live (from Oct 2026 prices) vs pack v7: -0.9% / -2.1% / -1.9% at every market (farmer holding is active in October).
+Limits: (a) fertiliser is annual; the year-y average is assumed usable from January y+1; monthly AfricaFertilizer prices
+requested (planting-season Apr-Jun prices would be known by July). (b) The 2026 price is not in the file: Jan-Jun 2027
+forecasts need it (analyst_forecast.py warns). (c) Only 8 seasons (2019-26) carry the fertiliser signal in the backtest.
+(d) The border flag has learned from two episodes and must be switched on by hand at an announcement; when it is, also
+review the 6-month upper range by hand.
+Tested and not adopted (17-18 Nov): month number, Ramadan / Eid / Christmas; season early/late, new-crop arrival, crop
+greenness, dry-season harvest; LGA rainfall (onset, cumulative, Jul-Aug) by market and for the belt; maize vs sorghum,
+harvest-price incentive; other crops (cowpea, millet, groundnut, rice, gari, soybean, sesame); Niger export ban, CBN FX
+restriction, export pull; ACLED conflict (belt, north-east, abductions); calendar-local training; phase momentum;
+same-month bias correction; squared terms; LSTM, LightGBM, SARIMA, Holt-Winters, Prophet alone and blended at 25-50%.
+
+**D-83: pack v8.1, final blend weights and delivery rules (owner decisions, 2026-11-30).** For the software team's
+recreation pack. Data, trained models and the analyst's model are pack v8's (D-82), unchanged.
+1. Analyst weight 0.75 / 0.50 / 0.25 at 1 / 3 / 6 months (the 18 Nov approved weights), replacing the 0.75 / 0.60 / 0.60
+   tried from 20 Nov after the weight grid. On the v8 backtest (all shared pairs, all years) MAPE 6.31 / 13.70 / 17.81%,
+   direction right 73.1 / 77.6 / 73.9%, MAE 27.5 / 31.9 / 33.0% below the do-nothing forecast; 80% range coverage
+   83.9 / 82.9 / 83.7%. Against 0.75 / 0.60 / 0.60: 3 months 13.70 vs 13.64% MAPE (p = 0.51) with direction 77.6 vs
+   77.0%; 6 months 17.81 vs 17.06% (p < 0.001 in the 20 Nov grid, the 0.6 weight better), and at 0.25 the joint
+   6-month MAPE is slightly above the analyst model alone (17.72%). The owner chose 0.25 at 6 months knowing this.
+2. Accuracy is quoted at a 0.5% cushion on official FEWS NET prices only: an actual move under 0.5% counts as direction
+   right; an error within 0.5% of the actual price counts as 0 and larger errors count in full ("only zero errors inside
+   the band", 27 Nov; the 20 Nov script also took the band off larger errors). All years: MAE 15.63 / 34.17 / 47.69
+   NGN/kg, MAPE 6.27 / 13.62 / 17.70%, direction 79.6 / 79.5 / 76.2% (n 1,453 / 1,380 / 1,291). Replaces the 20 Nov 0.1%
+   standard.
+3. A market without an analyst forecast is published as the GRU alone, flagged `gru_only`, with ranges from the GRU's
+   own past misses (the guide said this since D-78; the code had left the row blank, "joint not issued").
+4. Two files per run: the internal file (all model columns) and a delivered client file (market, state, forecast date,
+   price and target month, horizon, forecast and 80% / 90% ranges in NGN/kg, latest price and whether it is FEWS NET or
+   a stand-in, the two fallback flags, note). `src/joint_forecast.py live --client-out`.
+5. One official run a month, after FEWS NET publishes the month (judged by the data the API returns), dated the 15th of
+   the month after the latest price month; no provisional early-month runs (the question left open on 4 Nov). FEWS NET's
+   weekly quotes are released with the monthly values, so they give no earlier run.
+6. Giwa and Saminaka stay in the delivered output from stand-ins; the AFEX-derived files ship to the software team as
+   NADIH-side and are not passed outside NADIH until AFEX agrees.
+Reference forecast: from October 2026 (FEWS NET had not published November by 30 Nov), `recreation/expected/
+joint_predictions_2026-11-30_{internal,client}.csv`.
